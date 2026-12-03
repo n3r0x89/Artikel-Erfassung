@@ -203,7 +203,7 @@ async function readPart(file) {
     const s = full.width / work.width, F = V.frame(det.pts.map(p => ({ x: p.x * s, y: p.y * s })), calK());
     const fp = pix(full), lo = V.warp(fp, F.H, F.area, LP);
     const seg = V.segment(lo, LP);
-    S.part = { fp, F, lo, loC: bmpCanvas(lo), seg, fine: null, auto: null };
+    S.part = { fp, F, lo, loC: bmpCanvas(lo), seg, fine: null, auto: null, grid: seg ? V.gridPhase(lo, LP, seg) : null };
     const W = F.area.u1 - F.area.u0, H = F.area.v1 - F.area.v0;
     let ob = null;
     if (seg) { refine(seg.box); ob = S.part.fine && V.maskBox(S.part.fine.seg); if (ob) ob = { u0: ob.u0 + S.part.fine.reg.u0, u1: ob.u1 + S.part.fine.reg.u0, v0: ob.v0 + S.part.fine.reg.v0, v1: ob.v1 + S.part.fine.reg.v0 }; }
@@ -226,56 +226,83 @@ function refine(b) {
   const reg = { u0: Math.max(0, b.u0 - M), v0: Math.max(0, b.v0 - M), u1: Math.min(W, b.u1 + M), v1: Math.min(H, b.v1 + M) };
   if ((reg.u1 - reg.u0) * (reg.v1 - reg.v0) * FP * FP > 9e6) { P.fine = null; return; }
   const img = V.warp(P.fp, P.F.H, { u0: A.u0 + reg.u0, u1: A.u0 + reg.u1, v0: A.v0 + reg.v0, v1: A.v0 + reg.v1 }, FP);
-  const seg = P.seg ? V.segment(img, FP, null, { bg: (x, y, c) => P.seg.bgMM(reg.u0 + x / FP, reg.v0 + y / FP, c) }) : null;
-  P.fine = seg ? { reg, img, seg, cw: null } : null;
-  fineCanvas();
+  const grid = P.grid ? { ...P.grid, ou: reg.u0, ov: reg.v0 } : null;
+  const seg = P.seg ? V.segment(img, FP, null, { bg: (x, y, c) => P.seg.bgMM(reg.u0 + x / FP, reg.v0 + y / FP, c), grid }) : null;
+  P.fine = seg ? { reg, img, seg, cw: null, undo: [] } : null;
+  fineCanvas(); updUndo();
 }
 function fineCanvas() {
   const f = S.part && S.part.fine; if (!f) return;
   const cp = { w: f.img.w, h: f.img.h, data: new Uint8ClampedArray(f.img.data) };
   f.cw = bmpCanvas(V.whiten(cp, { u0: 0, v0: 0 }, FP, V.maskSampler(f.seg)));
 }
+// Radierer: im Zoom mit dem Finger über Schatten/Reste wischen
 let erase = false;
-function setErase(on) { erase = on; $('bErase').setAttribute('aria-pressed', on); $('eraseHint').hidden = !on; }
+function setErase(on) {
+  erase = on; $('bErase').setAttribute('aria-pressed', on); $('bErase').textContent = on ? 'Radierer beenden' : 'Schatten wegradieren';
+  $('eraseHint').hidden = !on; $('eraseTools').hidden = !on; draw();
+}
+function updUndo() { const f = S.part && S.part.fine; $('bUndo').disabled = !(f && f.undo.length); }
 $('bErase').onclick = () => { if (!bgOff && S.part && S.part.fine) setErase(!erase); else toast('Nur mit „Hintergrund entfernen“ möglich'); };
+$('bUndo').onclick = () => { const f = S.part && S.part.fine; if (!f || !f.undo.length) return; f.seg.mask.set(f.undo.pop()); fineCanvas(); updUndo(); draw(); };
+const brushMM = () => parseFloat($('iBrush').value) || 2;
 
 const cv = $('cv');
+let view = null; // sichtbarer Ausschnitt in mm (relativ zur Auflagefläche)
 function draw() {
   if (!S.part) return;
   const lo = S.part.loC, dpr = window.devicePixelRatio || 1, cw = cv.parentElement.clientWidth;
   if (!cw) return;
-  cv.width = Math.round(cw * dpr); cv.height = Math.round(cw * lo.height / lo.width * dpr);
-  const k = cv.width / lo.width * LP, g = cv.getContext('2d');
-  g.drawImage(lo, 0, 0, cv.width, cv.height);
-  const r = S.rect, x = r.x0 * k, y = r.y0 * k, w = (r.x1 - r.x0) * k, h = (r.y1 - r.y0) * k;
+  const W = lo.width / LP, H = lo.height / LP, r = S.rect;
+  if (erase) { const m = 3; view = { u0: Math.max(0, r.x0 - m), v0: Math.max(0, r.y0 - m), u1: Math.min(W, r.x1 + m), v1: Math.min(H, r.y1 + m) }; }
+  else view = { u0: 0, v0: 0, u1: W, v1: H };
+  const vw = view.u1 - view.u0, vh = view.v1 - view.v0;
+  cv.width = Math.round(cw * dpr); cv.height = Math.round(cw * vh / vw * dpr);
+  const k = cv.width / vw, X = u => (u - view.u0) * k, Y = v => (v - view.v0) * k, g = cv.getContext('2d');
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(lo, view.u0 * LP, view.v0 * LP, vw * LP, vh * LP, 0, 0, cv.width, cv.height);
+  const x = X(r.x0), y = Y(r.y0), w = (r.x1 - r.x0) * k, h = (r.y1 - r.y0) * k;
   const f = S.part.fine;
   if (!bgOff) {
     g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip();
     g.fillStyle = '#fff'; g.fillRect(x, y, w, h);
-    if (f && f.cw) g.drawImage(f.cw, f.reg.u0 * k, f.reg.v0 * k, (f.reg.u1 - f.reg.u0) * k, (f.reg.v1 - f.reg.v0) * k);
+    if (f && f.cw) g.drawImage(f.cw, X(f.reg.u0), Y(f.reg.v0), (f.reg.u1 - f.reg.u0) * k, (f.reg.v1 - f.reg.v0) * k);
     else g.drawImage(lo, r.x0 * LP, r.y0 * LP, (r.x1 - r.x0) * LP, (r.y1 - r.y0) * LP, x, y, w, h);
     g.restore();
   }
   g.fillStyle = 'rgba(10,13,24,.55)'; g.beginPath(); g.rect(0, 0, cv.width, cv.height); g.rect(x, y, w, h); g.fill('evenodd');
-  g.save(); g.lineWidth = 1 * dpr; g.font = (10 * dpr) + 'px Inter, sans-serif'; g.fillStyle = '#1240e0';
-  for (let c = 1; c * 10 < (r.x1 - r.x0); c++) { const X0 = x + c * 10 * k; g.strokeStyle = c % 5 ? 'rgba(18,64,224,.35)' : 'rgba(18,64,224,.7)'; g.beginPath(); g.moveTo(X0, y); g.lineTo(X0, y + h); g.stroke(); if (k * 10 > 14 * dpr || c % 5 === 0) g.fillText(c, X0 + 2 * dpr, y + 12 * dpr); }
-  for (let c = 1; c * 10 < (r.y1 - r.y0); c++) { const Y0 = y + c * 10 * k; g.strokeStyle = c % 5 ? 'rgba(18,64,224,.35)' : 'rgba(18,64,224,.7)'; g.beginPath(); g.moveTo(x, Y0); g.lineTo(x + w, Y0); g.stroke(); if (k * 10 > 14 * dpr || c % 5 === 0) g.fillText(c, x + 3 * dpr, Y0 - 2 * dpr); }
-  g.restore();
-  g.strokeStyle = '#1240e0'; g.lineWidth = 2.5 * dpr; g.strokeRect(x, y, w, h);
-  g.fillStyle = '#fff'; const hs = 9 * dpr;
-  for (const [px, py] of [[x, y], [x + w, y], [x + w, y + h], [x, y + h]]) { g.beginPath(); g.arc(px, py, hs, 0, 7); g.fill(); g.stroke(); }
+  if (!erase) {
+    g.save(); g.lineWidth = 1 * dpr; g.font = (10 * dpr) + 'px Inter, sans-serif'; g.fillStyle = '#1240e0';
+    for (let c = 1; c * 10 < (r.x1 - r.x0); c++) { const X0 = x + c * 10 * k; g.strokeStyle = c % 5 ? 'rgba(18,64,224,.35)' : 'rgba(18,64,224,.7)'; g.beginPath(); g.moveTo(X0, y); g.lineTo(X0, y + h); g.stroke(); if (k * 10 > 14 * dpr || c % 5 === 0) g.fillText(c, X0 + 2 * dpr, y + 12 * dpr); }
+    for (let c = 1; c * 10 < (r.y1 - r.y0); c++) { const Y0 = y + c * 10 * k; g.strokeStyle = c % 5 ? 'rgba(18,64,224,.35)' : 'rgba(18,64,224,.7)'; g.beginPath(); g.moveTo(x, Y0); g.lineTo(x + w, Y0); g.stroke(); if (k * 10 > 14 * dpr || c % 5 === 0) g.fillText(c, x + 3 * dpr, Y0 - 2 * dpr); }
+    g.restore();
+    g.strokeStyle = '#1240e0'; g.lineWidth = 2.5 * dpr; g.strokeRect(x, y, w, h);
+    g.fillStyle = '#fff'; const hs = 9 * dpr;
+    for (const [px, py] of [[x, y], [x + w, y], [x + w, y + h], [x, y + h]]) { g.beginPath(); g.arc(px, py, hs, 0, 7); g.fill(); g.stroke(); }
+  } else if (brushPos) {
+    g.strokeStyle = '#e0123a'; g.lineWidth = 2 * dpr; g.beginPath(); g.arc(X(brushPos.x), Y(brushPos.y), brushMM() * k, 0, 7); g.stroke();
+  }
   const sz = $('size'); sz.textContent = fmt(r.x1 - r.x0) + ' × ' + fmt(r.y1 - r.y0) + ' mm';
   const sm = document.createElement('small'); sm.textContent = '  Zuschnitt B × H'; sz.append(sm);
 }
-let drag = null;
-function mm(ev) { const b = cv.getBoundingClientRect(), k = b.width / S.part.loC.width * LP; return { x: (ev.clientX - b.left) / k, y: (ev.clientY - b.top) / k, k }; }
+let drag = null, brushPos = null, raf = 0;
+function mm(ev) { const b = cv.getBoundingClientRect(), k = b.width / (view.u1 - view.u0); return { x: view.u0 + (ev.clientX - b.left) / k, y: view.v0 + (ev.clientY - b.top) / k, k }; }
+function brushAt(p) {
+  const f = S.part.fine, sg = f.seg, R = brushMM() * FP, cx = (p.x - f.reg.u0) * FP, cy = (p.y - f.reg.v0) * FP;
+  const g = f.cw.getContext('2d'); g.fillStyle = '#fff'; g.beginPath(); g.arc(cx, cy, R, 0, 7); g.fill();
+  for (let y = Math.max(0, Math.floor(cy - R)); y <= Math.min(sg.h - 1, Math.ceil(cy + R)); y++)
+    for (let x = Math.max(0, Math.floor(cx - R)); x <= Math.min(sg.w - 1, Math.ceil(cx + R)); x++)
+      if ((x - cx) ** 2 + (y - cy) ** 2 <= R * R) sg.mask[y * sg.w + x] = 0;
+  brushPos = p;
+  if (!raf) raf = requestAnimationFrame(() => { raf = 0; draw(); });
+}
 cv.addEventListener('pointerdown', ev => {
-  if (!S.part) return; const p = mm(ev), r = S.rect, tol = 22 / p.k;
+  if (!S.part) return; const p = mm(ev), r = S.rect;
   if (erase && S.part.fine) {
-    const f = S.part.fine;
-    if (V.removeAt(f.seg, p.x - f.reg.u0, p.y - f.reg.v0)) { fineCanvas(); draw(); } else toast('Dort ist nichts zum Entfernen');
-    ev.preventDefault(); return;
+    const f = S.part.fine; f.undo.push(Uint8Array.from(f.seg.mask)); if (f.undo.length > 20) f.undo.shift(); updUndo();
+    drag = { type: 'b' }; brushAt(p); cv.setPointerCapture(ev.pointerId); ev.preventDefault(); return;
   }
+  const tol = 22 / p.k;
   let best = null, bd = tol;
   for (const c of [['x0', 'y0'], ['x1', 'y0'], ['x1', 'y1'], ['x0', 'y1']]) { const d = Math.hypot(r[c[0]] - p.x, r[c[1]] - p.y); if (d < bd) { bd = d; best = c; } }
   if (best) drag = { type: 'c', c: best };
@@ -284,7 +311,9 @@ cv.addEventListener('pointerdown', ev => {
   cv.setPointerCapture(ev.pointerId); ev.preventDefault();
 });
 cv.addEventListener('pointermove', ev => {
-  if (!drag) return; const p = mm(ev), W = S.part.loC.width / LP, H = S.part.loC.height / LP, r = S.rect;
+  if (!drag) return; const p = mm(ev);
+  if (drag.type === 'b') { brushAt(p); return; }
+  const W = S.part.loC.width / LP, H = S.part.loC.height / LP, r = S.rect;
   if (drag.type === 'c') { const [cx, cy] = drag.c; r[cx] = Math.max(0, Math.min(W, p.x)); r[cy] = Math.max(0, Math.min(H, p.y)); }
   else {
     const dx = p.x - drag.p.x, dy = p.y - drag.p.y, w = drag.r0.x1 - drag.r0.x0, h = drag.r0.y1 - drag.r0.y0;
@@ -292,8 +321,13 @@ cv.addEventListener('pointermove', ev => {
   }
   draw();
 });
-const endDrag = () => { if (!drag) return; drag = null; const r = S.rect, f = S.part.fine;
-  if (!f || r.x0 < f.reg.u0 || r.y0 < f.reg.v0 || r.x1 > f.reg.u1 || r.y1 > f.reg.v1) { if (S.part.seg) refine({ u0: Math.min(r.x0, r.x1), v0: Math.min(r.y0, r.y1), u1: Math.max(r.x0, r.x1), v1: Math.max(r.y0, r.y1) }); } if (r.x0 > r.x1) [r.x0, r.x1] = [r.x1, r.x0]; if (r.y0 > r.y1) [r.y0, r.y1] = [r.y1, r.y0]; if (r.x1 - r.x0 < 3) r.x1 = r.x0 + 3; if (r.y1 - r.y0 < 3) r.y1 = r.y0 + 3; draw(); };
+const endDrag = () => {
+  if (!drag) return;
+  if (drag.type === 'b') { drag = null; brushPos = null; fineCanvas(); draw(); return; }
+  drag = null; const r = S.rect, f = S.part.fine;
+  if (!f || r.x0 < f.reg.u0 || r.y0 < f.reg.v0 || r.x1 > f.reg.u1 || r.y1 > f.reg.v1) { if (S.part.seg) refine({ u0: Math.min(r.x0, r.x1), v0: Math.min(r.y0, r.y1), u1: Math.max(r.x0, r.x1), v1: Math.max(r.y0, r.y1) }); }
+  if (r.x0 > r.x1) [r.x0, r.x1] = [r.x1, r.x0]; if (r.y0 > r.y1) [r.y0, r.y1] = [r.y1, r.y0]; if (r.x1 - r.x0 < 3) r.x1 = r.x0 + 3; if (r.y1 - r.y0 < 3) r.y1 = r.y0 + 3; draw();
+};
 cv.addEventListener('pointerup', endDrag); cv.addEventListener('pointercancel', endDrag);
 new ResizeObserver(() => draw()).observe($('ed'));
 

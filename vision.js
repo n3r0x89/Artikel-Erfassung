@@ -241,7 +241,7 @@ const V = (() => {
     const cd = (Math.max(a, c, d) - Math.min(a, c, d)) / Math.max(0.05, mean);
     return lr < T.dark || lr > T.bright || cd > T.chroma;
   }
-  const TH = { deep: 0.32, bright: 1.22, chroma: 0.14, tex: 0.035, edgeStep: 0.06, shadowChroma: 0.12 };
+  const TH = { deep: 0.32, bright: 1.22, chroma: 0.14, tex: 0.03, edgeStep: 0.06, shadowChroma: 0.12, shadowTex: 0.035 };
 
   // Komponenten behalten: größte + alle ab frac * größte
   function keepBig(m, w, h, p, frac) {
@@ -282,6 +282,11 @@ const V = (() => {
         return (a[i] * (1 - fx) + a[i + 1] * fx) * (1 - fy) + (a[i + W] * (1 - fx) + a[i + W + 1] * fx) * fy; };
     }
     const bgMM = (u, v, c) => bgAt(u * p, v * p, c);
+    // Rasterlinien des Messblatts (bekannte Phase in mm) von Textur/Kanten ausnehmen
+    const G = opt.grid, gw = 0.4;
+    const onGrid = G ? (x, y) => { const u = (x + 0.5) / p + G.ou - G.px, v = (y + 0.5) / p + G.ov - G.py;
+      const du = ((u % 10) + 10) % 10, dv = ((v % 10) + 10) % 10; return du < gw || du > 10 - gw || dv < gw || dv > 10 - gw; } : () => false;
+    const gridM = new Uint8Array(w * h); if (G) for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) gridM[y * w + x] = onGrid(x, y) ? 1 : 0;
     const m = new Uint8Array(w * h), L = new Float32Array(w * h), CD = new Float32Array(w * h);
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
       const o = (y * w + x) * 4, R0 = bgAt(x, y, 0), G0 = bgAt(x, y, 1), B0 = bgAt(x, y, 2), i = y * w + x;
@@ -291,7 +296,7 @@ const V = (() => {
     }
     // Struktur: Teile haben Kanten/Textur, Schatten sind weich
     const Lb = boxBlur(L, w, h, Math.max(1, Math.round(p * 0.5))), dev = new Float32Array(w * h);
-    for (let i = 0; i < w * h; i++) dev[i] = Math.abs(L[i] - Lb[i]);
+    for (let i = 0; i < w * h; i++) dev[i] = gridM[i] ? 0 : Math.abs(L[i] - Lb[i]);
     const tex = boxBlur(dev, w, h, Math.max(1, Math.round(p * 0.75)));
     for (let i = 0; i < w * h; i++) {
       const l = L[i];
@@ -318,25 +323,56 @@ const V = (() => {
     const edge = new Uint8Array(w * h);
     for (let y = k2; y < h - k2; y++) for (let x = k2; x < w - k2; x++) {
       const i = y * w + x, g = Math.hypot(Ls2[i + k2] - Ls2[i - k2], Ls2[i + k2 * w] - Ls2[i - k2 * w]);
-      if (g > T.edgeStep) edge[i] = 1;
+      if (g > T.edgeStep && !gridM[i]) edge[i] = 1;
     }
     const edgeD = morph(edge, w, h, 1, true);
-    const shadowLike = i => CD[i] < T.shadowChroma && L[i] < 0.97 && L[i] > 0.18 && !edgeD[i];
+    // Ist das Teil überwiegend farbig (Messing, Kupfer, Kunststoff)? Dann gilt jeder neutrale, glatte Randbereich als Schatten.
+    let nObj = 0, nCol = 0;
+    for (let i = 0; i < w * h; i++) if (mm[i]) { nObj++; if (CD[i] > T.chroma) nCol++; }
+    const colored = nObj > 0 && nCol / nObj > 0.45;
+    // typische Farbstärke des Teils (Median) – Schatten unter Messing sind leicht gefärbt, aber deutlich schwächer
+    let cdThr = T.shadowChroma;
+    if (colored) { const hist = new Uint32Array(101); for (let i = 0; i < w * h; i++) if (mm[i]) hist[Math.min(100, Math.round(CD[i] * 100))]++;
+      let acc = 0, med = 0; for (let k = 0; k <= 100; k++) { acc += hist[k]; if (acc >= nObj / 2) { med = k / 100; break; } }
+      cdThr = Math.min(0.4, Math.max(T.shadowChroma, med * 0.65)); }
+    let texC = null;
+    if (colored) { const lb = boxBlur(L, w, h, Math.max(1, Math.round(p * 0.4))), dv = new Float32Array(w * h); for (let i = 0; i < w * h; i++) dv[i] = gridM[i] ? 0 : Math.abs(L[i] - lb[i]); texC = boxBlur(dv, w, h, Math.max(1, Math.round(p * 0.5))); }
+    const shadowLike = colored
+      ? i => CD[i] < cdThr && L[i] < 0.97 && L[i] > 0.1 && texC[i] < T.shadowTex
+      : i => CD[i] < T.shadowChroma && L[i] < 0.97 && L[i] > 0.18 && !edgeD[i];
     const depth = new Int32Array(w * h).fill(-1), q = [];
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x;
-      if (mm[i] && ((x === 0 || !mm[i - 1]) || (x === w - 1 || !mm[i + 1]) || (y === 0 || !mm[i - w]) || (y === h - 1 || !mm[i + w])) && shadowLike(i)) { depth[i] = 0; q.push(i); } }
+      if (mm[i] && ((x === 0 || !mm[i - 1]) || (x === w - 1 || !mm[i + 1]) || (y === 0 || !mm[i - w]) || (y === h - 1 || !mm[i + w])) && (colored ? (CD[i] < cdThr && L[i] < 0.97) : shadowLike(i))) { depth[i] = 0; q.push(i); } }
+    if (opt.debug) opt.debug({ colored, nObj, nCol, cdThr, seeds: q.length, CD, L, texC });
     for (let qi = 0; qi < q.length; qi++) {
       const i = q[qi]; mm[i] = 0; const d = depth[i]; if (d >= maxD) continue;
       const x = i % w;
       for (const j of [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]) if (j >= 0 && j < w * h && mm[j] && depth[j] < 0 && shadowLike(j)) { depth[j] = d + 1; q.push(j); }
     }
     mm = morph(morph(mm, w, h, r1 + 1, false), w, h, r1 + 1, true);
+    if (colored) { const rcl = Math.max(1, Math.round(p * 0.5)); mm = morph(morph(mm, w, h, rcl, true), w, h, rcl, false); }
     kb = keepBig(mm, w, h, p, opt.keepFrac || 0.12);
     mm = fillHoles(kb.out, w, h);
     if (!kb.comps.length) return null;
     let x0 = w, x1 = 0, y0 = h, y1 = 0;
     for (const c of kb.comps) { x0 = Math.min(x0, c.x0); x1 = Math.max(x1, c.x1); y0 = Math.min(y0, c.y0); y1 = Math.max(y1, c.y1); }
     return { mask: mm, w, h, p, box: { u0: x0 / p, u1: (x1 + 1) / p, v0: y0 / p, v1: (y1 + 1) / p }, bgMM };
+  }
+  // Phase des 1-cm-Rasters im (entzerrten) Bild schätzen: Papierpixel nach x mod 10 mm / y mod 10 mm mitteln, dunkelste Stelle
+  function gridPhase(img, p, seg) {
+    const { w, h, data } = img, B = 40, sx = new Float64Array(B), nx = new Float64Array(B), sy = new Float64Array(B), ny = new Float64Array(B);
+    for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) {
+      const i = y * w + x; if (seg && seg.mask[i]) continue;
+      const u = (x + 0.5) / p, v = (y + 0.5) / p, o = i * 4;
+      const l = (data[o] + data[o + 1] + data[o + 2]) / Math.max(1, seg ? seg.bgMM(u, v, 0) + seg.bgMM(u, v, 1) + seg.bgMM(u, v, 2) : 600);
+      const bx = Math.floor((u % 10) / 10 * B) % B, by = Math.floor((v % 10) / 10 * B) % B;
+      sx[bx] += l; nx[bx]++; sy[by] += l; ny[by]++;
+    }
+    const pick = (s, n) => { let best = 0, bv = 9; for (let k = 0; k < B; k++) { const a = n[k] ? s[k] / n[k] : 9; if (a < bv) { bv = a; best = k; } }
+      let mean = 0, c = 0; for (let k = 0; k < B; k++) if (n[k]) { mean += s[k] / n[k]; c++; } mean /= c;
+      return { ph: (best + 0.5) * 10 / B, contrast: mean - bv }; };
+    const X = pick(sx, nx), Y = pick(sy, ny);
+    return X.contrast > 0.015 && Y.contrast > 0.015 ? { px: X.ph, py: Y.ph } : null;
   }
   function findObject(img, p) { const s = segment(img, p); return s ? s.box : null; }
 
@@ -353,6 +389,32 @@ const V = (() => {
     while (st.length) { const i = st.pop(), X = i % w, Y = (i - X) / w;
       for (const j of [X > 0 ? i - 1 : -1, X < w - 1 ? i + 1 : -1, Y > 0 ? i - w : -1, Y < h - 1 ? i + w : -1]) if (j >= 0 && mask[j]) { mask[j] = 0; st.push(j); } }
     return true;
+  }
+  // Ähnlich gefärbten zusammenhängenden Bereich ab Tipp-Punkt aus der Maske entfernen (z. B. Schatten am Teil)
+  function floodRemove(seg, img, u, v, tol) {
+    const { mask, w, h, p } = seg, d = img.data; tol = tol || 38;
+    let x = Math.round(u * p), y = Math.round(v * p);
+    if (x < 0 || y < 0 || x >= w || y >= h) return 0;
+    if (!mask[y * w + x]) { // nächstes Maskenpixel in 2 mm Umkreis
+      let bd = 1e9, bx = -1, by = -1; const R = Math.round(2 * p);
+      for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) { const X = x + dx, Y = y + dy;
+        if (X >= 0 && Y >= 0 && X < w && Y < h && mask[Y * w + X] && dx * dx + dy * dy < bd) { bd = dx * dx + dy * dy; bx = X; by = Y; } }
+      if (bx < 0) return 0; x = bx; y = by;
+    }
+    let R0 = 0, G0 = 0, B0 = 0, n = 0; const r = Math.max(1, Math.round(p * 0.4));
+    for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) { const X = x + dx, Y = y + dy;
+      if (X >= 0 && Y >= 0 && X < w && Y < h && mask[Y * w + X]) { const o = (Y * w + X) * 4; R0 += d[o]; G0 += d[o + 1]; B0 += d[o + 2]; n++; } }
+    R0 /= n; G0 /= n; B0 /= n;
+    const ok = i => { const o = i * 4, dr = d[o] - R0, dg = d[o + 1] - G0, db = d[o + 2] - B0; return mask[i] && Math.sqrt(dr * dr + dg * dg + db * db) < tol; };
+    const seen = new Uint8Array(w * h), st = [y * w + x]; seen[y * w + x] = 1; const rm = [];
+    while (st.length) { const i = st.pop(); if (!ok(i)) continue; rm.push(i); const X = i % w;
+      for (const j of [X > 0 ? i - 1 : -1, X < w - 1 ? i + 1 : -1, i - w, i + w]) if (j >= 0 && j < w * h && !seen[j]) { seen[j] = 1; st.push(j); } }
+    for (const i of rm) mask[i] = 0;
+    // Rasterlinien-Reste und Krümel im entfernten Bereich mitnehmen
+    const cl = morph(morph(mask, w, h, Math.max(1, Math.round(p * 0.25)), false), w, h, Math.max(1, Math.round(p * 0.25)), true);
+    const kb = keepBig(cl, w, h, p, 0.12).out;
+    for (let i = 0; i < w * h; i++) mask[i] = mask[i] && kb[i] ? 1 : 0;
+    return rm.length;
   }
   function maskBox(seg) {
     const { mask, w, h, p } = seg; let x0 = w, x1 = -1, y0 = h, y1 = -1;
@@ -380,6 +442,6 @@ const V = (() => {
     return img;
   }
 
-  return { detectMarkers, homography, apply, frame, warp, findObject, segment, removeAt, maskBox, maskSampler, whiten, SHORT, LONG };
+  return { detectMarkers, homography, apply, frame, warp, findObject, segment, gridPhase, removeAt, floodRemove, maskBox, maskSampler, whiten, SHORT, LONG };
 })();
 if (typeof module !== 'undefined') module.exports = V;

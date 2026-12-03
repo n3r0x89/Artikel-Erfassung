@@ -128,9 +128,13 @@ table.xl{border-collapse:collapse;font-size:13px;min-width:100%}
       <div class="size" id="size"></div>
       <p class="hint">Rahmen an den Ecken ziehen oder in der Mitte verschieben, falls der Zuschnitt nicht passt.</p>
       <div class="row"><button class="btn sec" id="bAuto">Automatisch zuschneiden</button>
-        <button class="btn sec" id="bErase" aria-pressed="false">Reste entfernen</button>
+        <button class="btn sec" id="bErase" aria-pressed="false">Schatten wegradieren</button>
         <label class="chk"><input type="checkbox" id="cBg"> Hintergrund entfernen (weiß)</label></div>
-      <p class="hint" id="eraseHint" hidden>Auf ein falsch erkanntes Stück (Schatten, Papierrest) tippen – es wird entfernt. Danach wieder „Reste entfernen“ antippen.</p>
+      <p class="hint" id="eraseHint" hidden>Mit dem Finger über Schatten oder Reste wischen – sie werden weiß. Das Bild ist dafür vergrößert.</p>
+      <div class="row" id="eraseTools" hidden>
+        <button class="btn sec" id="bUndo" disabled>Rückgängig</button>
+        <label class="chk" for="iBrush">Pinsel <input type="range" id="iBrush" min="0.5" max="6" step="0.5" value="2" style="width:120px;accent-color:var(--co)"></label>
+      </div>
       <p class="hint">Blaue Linien = 1-cm-Raster, gezählt ab der Ecke links oben des Zuschnitts.</p>
     </div>
   </div></div>
@@ -202,9 +206,9 @@ table.xl{border-collapse:collapse;font-size:13px;min-width:100%}
 <div class="toast" id="toast"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"></script>
-<script src="config.js?v=3"></script>
-<script src="vision.js?v=3"></script>
-<script src="xlsx.js?v=3"></script>
-<script src="app.js?v=3"></script>
+<script src="config.js?v=4"></script>
+<script src="vision.js?v=4"></script>
+<script src="xlsx.js?v=4"></script>
+<script src="app.js?v=4"></script>
 </body>
 </html>
