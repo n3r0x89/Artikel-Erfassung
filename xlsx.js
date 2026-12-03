@@ -64,7 +64,10 @@ const X = (() => {
   const EMU_MM = 36000;
   // cols: [{h:'Überschrift', type:'img'|'text', w?:Zeichenbreite}]
   // rows: [[Zellwert je Spalte]] – Bildzelle: {data,ext,wmm,hmm} oder null, Textzelle: String/Zahl
-  function build(rows, cols) {
+  // opt.head = {title, sub, logo:{data,ext,wmm,hmm}} -> Firmenkopf über der Tabelle; opt.footer = Text links in der Fußzeile
+  function build(rows, cols, opt) {
+    opt = opt || {};
+    const H = opt.head && (opt.head.title || opt.head.logo) ? opt.head : null, off = H ? 2 : 0;
     const files = [], media = [];
     const wChars = mm => Math.min(255, Math.ceil((mm * 96 / 25.4 + 14) / 7));
     const widths = cols.map((c, j) => {
@@ -72,9 +75,10 @@ const X = (() => {
       return c.w || 16;
     });
     let sheet = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">';
-    sheet += '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>';
+    sheet += `<sheetViews><sheetView workbookViewId="0"><pane ySplit="${off + 1}" topLeftCell="A${off + 2}" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>`;
     sheet += '<sheetFormatPr defaultRowHeight="15"/><cols>' + widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('') + '</cols><sheetData>';
-    sheet += '<row r="1" ht="20" customHeight="1">' + cols.map((c, i) => `<c r="${colName(i)}1" t="inlineStr" s="1"><is><t>${esc(c.h)}</t></is></c>`).join('') + '</row>';
+    const hr = off + 1;
+    sheet += `<row r="${hr}" ht="20" customHeight="1">` + cols.map((c, i) => `<c r="${colName(i)}${hr}" t="inlineStr" s="1"><is><t>${esc(c.h)}</t></is></c>`).join('') + '</row>';
     let drawing = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">';
     let pid = 1;
     const pad = 2 * EMU_MM; // 2 mm Abstand zur Zellkante
@@ -86,20 +90,29 @@ const X = (() => {
         `<xdr:blipFill><a:blip r:embed="${rid}"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill>` +
         `<xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${Math.round(im.wmm * EMU_MM)}" cy="${Math.round(im.hmm * EMU_MM)}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:oneCellAnchor>`;
     };
+    if (H) {
+      // Firmenkopf: Zeile 1 Name (+ Logo rechts), Zeile 2 Untertitel
+      const lh = H.logo ? H.logo.hmm : 0, ht1 = Math.min(409, Math.max(26, (lh + 4) * 72 / 25.4));
+      const head = `<row r="1" ht="${ht1.toFixed(2)}" customHeight="1"><c r="A1" t="inlineStr" s="3"><is><t>${esc(H.title || '')}</t></is></c></row>` +
+        `<row r="2" ht="18" customHeight="1"><c r="A2" t="inlineStr" s="4"><is><t>${esc(H.sub || '')}</t></is></c></row>`;
+      sheet = sheet.replace('<sheetData>', '<sheetData>' + head);
+      if (H.logo) anchor(Math.max(cols.length - 1, 1), 0, H.logo);
+    }
     rows.forEach((r, i) => {
-      const rn = i + 2;
+      const rn = i + 2 + off;
       let hmm = 6; cols.forEach((c, j) => { if (c.type === 'img' && r[j]) hmm = Math.max(hmm, r[j].hmm); });
       const ht = Math.min(409, Math.max(20, (hmm + 4) * 72 / 25.4));
       sheet += `<row r="${rn}" ht="${ht.toFixed(2)}" customHeight="1">`;
       cols.forEach((c, j) => {
         const ref = colName(j) + rn, v = r[j];
-        if (c.type === 'img') { sheet += `<c r="${ref}" s="2"/>`; if (v) anchor(j, i + 1, v); }
+        if (c.type === 'img') { sheet += `<c r="${ref}" s="2"/>`; if (v) anchor(j, i + 1 + off, v); }
         else if (typeof v === 'number') sheet += `<c r="${ref}" s="2"><v>${v}</v></c>`;
         else sheet += `<c r="${ref}" t="inlineStr" s="2"><is><t>${esc(v)}</t></is></c>`;
       });
       sheet += '</row>';
     });
-    sheet += '</sheetData><pageMargins left="0.4" right="0.4" top="0.5" bottom="0.5" header="0.3" footer="0.3"/><pageSetup paperSize="9" scale="100" orientation="portrait"/>';
+    sheet += '</sheetData><pageMargins left="0.4" right="0.4" top="0.5" bottom="0.5" header="0.3" footer="0.3"/><pageSetup paperSize="9" scale="100" orientation="portrait"/>' +
+      `<headerFooter><oddFooter>&amp;L${esc(opt.footer || '')}&amp;RSeite &amp;P von &amp;N</oddFooter></headerFooter>`;
     if (media.length) sheet += '<drawing r:id="rId1"/>';
     sheet += '</worksheet>';
     drawing += '</xdr:wsDr>';
@@ -108,10 +121,10 @@ const X = (() => {
       '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' +
       (media.length ? '<Override PartName="/xl/drawings/drawing1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>' : '') + '</Types>');
     add('_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>');
-    add('xl/workbook.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Artikel" sheetId="1" r:id="rId1"/></sheets><definedNames><definedName name="_xlnm.Print_Titles" localSheetId="0">Artikel!$1:$1</definedName></definedNames></workbook>');
+    add('xl/workbook.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Artikel" sheetId="1" r:id="rId1"/></sheets><definedNames><definedName name="_xlnm.Print_Titles" localSheetId="0">Artikel!$${off + 1}:$${off + 1}</definedName></definedNames></workbook>`);
     add('xl/_rels/workbook.xml.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>');
-    add('xl/styles.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE8ECF4"/></patternFill></fill></fills><borders count="2"><border/><border><left style="thin"><color rgb="FFBFBFBF"/></left><right style="thin"><color rgb="FFBFBFBF"/></right><top style="thin"><color rgb="FFBFBFBF"/></top><bottom style="thin"><color rgb="FFBFBFBF"/></bottom></border></borders><cellStyleXfs count="1"><xf/></cellStyleXfs>' +
-      '<cellXfs count="3"><xf/><xf fontId="1" fillId="2" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="center"/></xf><xf borderId="1" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf></cellXfs></styleSheet>');
+    add('xl/styles.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="4"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="16"/><name val="Calibri"/></font><font><sz val="10"/><color rgb="FF666666"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE8ECF4"/></patternFill></fill></fills><borders count="2"><border/><border><left style="thin"><color rgb="FFBFBFBF"/></left><right style="thin"><color rgb="FFBFBFBF"/></right><top style="thin"><color rgb="FFBFBFBF"/></top><bottom style="thin"><color rgb="FFBFBFBF"/></bottom></border></borders><cellStyleXfs count="1"><xf/></cellStyleXfs>' +
+      '<cellXfs count="5"><xf/><xf fontId="1" fillId="2" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="center"/></xf><xf borderId="1" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf><xf fontId="2" applyFont="1" applyAlignment="1"><alignment vertical="center"/></xf><xf fontId="3" applyFont="1"/></cellXfs></styleSheet>');
     add('xl/worksheets/sheet1.xml', sheet);
     if (media.length) {
       add('xl/worksheets/_rels/sheet1.xml.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing1.xml"/></Relationships>');

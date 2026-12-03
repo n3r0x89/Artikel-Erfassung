@@ -568,7 +568,7 @@ function colsMM(list, cols) {
   }, 0);
 }
 function paginate(list, cols) {
-  const brk = new Set(); let used = HEAD_MM, n = 1, sum = 0;
+  const brk = new Set(); let used = HEAD_MM + firmHeadMM(), n = 1, sum = 0;
   list.forEach((it, i) => {
     const r = rowMM(it, cols); sum += r;
     if (used + r > PAGE.h + 0.01 && used > HEAD_MM) { brk.add(i); n++; used = HEAD_MM; }
@@ -646,6 +646,7 @@ function openSettings(first) {
   const upd = () => { $('setExtraWrap').hidden = !box.querySelector('[data-k=extra]').checked; };
   box.querySelector('[data-k=extra]').onchange = upd; upd();
   $('setCancel').hidden = !!first; st('setSt', '');
+  fillFirmaForm();
   $('setm').classList.add('on');
 }
 $('setOk').onclick = () => {
@@ -658,8 +659,71 @@ $('setOk').onclick = () => {
   SET = { on, extraLabel: lbl }; ls.set('listSettings', JSON.stringify(SET));
   if (nm !== myName) { setName(nm); if (sb && me) sb.auth.updateUser({ data: { name: nm } }).catch(() => {}); }
   $('setm').classList.remove('on'); applySettings(); toast('Einstellungen gespeichert');
+  saveFirma().catch(e => toast('Firmen-Design: ' + (e.message || e)));
 };
 $('setCancel').onclick = () => $('setm').classList.remove('on');
+// ---------- Firmen-Design (für alle, in Supabase-Tabelle "firma") ----------
+const DEF_COLOR = '#1240e0';
+let FIRMA = { name: '', color: '', logo: '', xl: true }, firmaOk = true, logoUrl = '', logoImg = null, fNewLogo = null, fDelLogo = false;
+function lum(hex) { const n = parseInt(hex.slice(1), 16), c = [n >> 16 & 255, n >> 8 & 255, n & 255].map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; }
+function logoSize() { // im Excel ca. 14 mm hoch, höchstens 60 mm breit
+  if (!logoImg) return null; const r = logoImg.naturalWidth / logoImg.naturalHeight; let h = 14, w = h * r; if (w > 60) { w = 60; h = w / r; } return { wmm: w, hmm: h };
+}
+const firmOn = () => FIRMA.xl !== false && !!(FIRMA.name || FIRMA.logo);
+function firmHeadMM() { if (!firmOn()) return 0; const L = logoSize(); return Math.max(26 * PT, ((L ? L.hmm : 0) + 4)) + 18 * PT; }
+function applyFirma() {
+  const col = /^#[0-9a-f]{6}$/i.test(FIRMA.color || '') ? FIRMA.color : DEF_COLOR, root = document.documentElement.style;
+  root.setProperty('--co', col); root.setProperty('--on', lum(col) > 0.45 ? '#111' : '#fff');
+  const m = document.querySelector('meta[name=theme-color]'); if (m) m.content = col;
+  $('hTitle').textContent = FIRMA.name || 'Artikel-Erfassung'; document.title = FIRMA.name ? FIRMA.name + ' – Artikel-Erfassung' : 'Artikel-Erfassung';
+  $('hLogo').hidden = !logoUrl; if (logoUrl) $('hLogo').src = logoUrl;
+  $('xlLogo').hidden = !logoUrl; if (logoUrl) $('xlLogo').src = logoUrl;
+  $('xlName').textContent = FIRMA.name || '';
+  $('xlHead').hidden = !firmOn();
+}
+async function loadFirma() {
+  if (!sb || !me) return;
+  const { data, error } = await sb.from('firma').select('*').eq('id', 1).maybeSingle();
+  if (error) { firmaOk = false; return; }
+  firmaOk = true; FIRMA = Object.assign({ name: '', color: '', logo: '', xl: true }, data || {});
+  logoUrl = ''; logoImg = null;
+  if (FIRMA.logo) {
+    const r = await sb.storage.from(CFG.bucket).createSignedUrl(FIRMA.logo, 3600 * 12);
+    if (r.data && r.data.signedUrl) { logoUrl = r.data.signedUrl; logoImg = await new Promise(res => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = logoUrl; }); }
+  }
+  applyFirma(); if (!$('list').hidden) render();
+}
+function fillFirmaForm() {
+  fNewLogo = null; fDelLogo = false;
+  $('firmName').value = FIRMA.name || ''; $('fColor').value = /^#[0-9a-f]{6}$/i.test(FIRMA.color || '') ? FIRMA.color : DEF_COLOR; $('fXl').checked = FIRMA.xl !== false;
+  $('fLogoPrev').hidden = !logoUrl; if (logoUrl) $('fLogoPrev').src = logoUrl; $('fLogoDel').hidden = !logoUrl;
+  st('fSt', firmaOk ? '' : 'Für das Firmen-Design fehlt noch die Tabelle in Supabase – bitte einmal „supabase-update-firma.sql“ ausführen.', firmaOk ? '' : 'warn');
+}
+$('fLogo').addEventListener('change', async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  try {
+    const { im, u } = await loadImg(f), c = toCanvas(im, 600); URL.revokeObjectURL(u);
+    fNewLogo = await blobOf(c, 'image/png'); fDelLogo = false;
+    $('fLogoPrev').src = URL.createObjectURL(fNewLogo); $('fLogoPrev').hidden = false; $('fLogoDel').hidden = false;
+  } catch (x) { st('fSt', 'Logo nicht lesbar – bitte ein PNG oder JPG nehmen.', 'bad'); }
+});
+$('fLogoDel').onclick = () => { fNewLogo = null; fDelLogo = true; $('fLogoPrev').hidden = true; $('fLogoDel').hidden = true; };
+$('fColorReset').onclick = () => { $('fColor').value = DEF_COLOR; };
+async function saveFirma() {
+  const name = $('firmName').value.trim().slice(0, 60), color = $('fColor').value.toLowerCase() === DEF_COLOR ? '' : $('fColor').value, xl = $('fXl').checked;
+  const changed = name !== (FIRMA.name || '') || color !== (FIRMA.color || '') || xl !== (FIRMA.xl !== false) || fNewLogo || fDelLogo;
+  if (!changed) return;
+  if (!firmaOk) { toast('Firmen-Design nicht gespeichert – erst „supabase-update-firma.sql“ in Supabase ausführen.'); return; }
+  let logo = FIRMA.logo || '';
+  if (fNewLogo) {
+    const path = 'firma/logo-' + Date.now() + '.png', up = await sb.storage.from(CFG.bucket).upload(path, fNewLogo, { contentType: 'image/png' });
+    if (up.error) { toast('Logo-Upload fehlgeschlagen: ' + up.error.message); return; }
+    if (logo) sb.storage.from(CFG.bucket).remove([logo]).catch(() => {}); logo = path;
+  } else if (fDelLogo && logo) { sb.storage.from(CFG.bucket).remove([logo]).catch(() => {}); logo = ''; }
+  const { error } = await sb.from('firma').upsert({ id: 1, name: name || null, color: color || null, logo: logo || null, xl, updated_at: new Date().toISOString() });
+  if (error) { toast('Firmen-Design nicht gespeichert: ' + error.message); return; }
+  fNewLogo = null; fDelLogo = false; await loadFirma(); toast('Firmen-Design gespeichert – gilt für alle');
+}
 // ---------- Menü (☰) ----------
 function menu(open) {
   $('menu').hidden = !open; $('bMenu').setAttribute('aria-expanded', open ? 'true' : 'false');
@@ -677,6 +741,7 @@ async function render() {
   renderFolders();
   const list = filtered(), tb = $('tb'), cols = activeCols();
   if (shareFile) shareFile.stale = true; xlLabels();
+  $('xlSub').textContent = xlSubText(); $('xlHead').hidden = !firmOn();
   const th = $('th'); th.textContent = '';
   const r1 = th.insertRow(), r2 = th.insertRow();
   r1.append(document.createElement('th')); const c0 = document.createElement('th'); c0.className = 'rn'; c0.textContent = '1'; r2.append(c0);
@@ -750,6 +815,10 @@ function saveFile(blob, name) {
   a.href = u; a.download = name; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(u), 60000);
 }
+function xlSubText() {
+  const fn = curF === 'all' ? '' : curF === 'none' ? 'Ohne Ordner' : folderName(curF);
+  return 'Artikelliste' + (fn ? ' · ' + fn : '') + ' · Stand ' + new Date().toLocaleDateString('de-DE');
+}
 async function makeXlsx(btn) {
   const list = filtered(), cols = activeCols(), rows = [];
   for (let i = 0; i < list.length; i++) {
@@ -762,11 +831,17 @@ async function makeXlsx(btn) {
     }
     rows.push(row);
   }
-  const out = X.build(rows, cols);
+  let opt = { footer: FIRMA.name || '' };
+  if (firmOn()) {
+    let logo = null;
+    if (FIRMA.logo && logoImg) { const dl = await sb.storage.from(CFG.bucket).download(FIRMA.logo); if (!dl.error) logo = { data: new Uint8Array(await dl.data.arrayBuffer()), ext: 'png', ...logoSize() }; }
+    opt.head = { title: FIRMA.name || '', sub: xlSubText(), logo };
+  }
+  const out = X.build(rows, cols, opt);
   const d = new Date(), stamp = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
   const fn = curF === 'none' ? 'Ohne Ordner' : folderName(curF), safe = fn.replace(/[^\p{L}\p{N} ._-]/gu, '').trim();
   const name = 'Artikelliste ' + (safe ? safe + ' ' : '') + stamp + '.xlsx', type = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-  return { blob: new Blob([out], { type }), name, type, key: curF + list.map(i => i.id + i.artnr + i.ean + i.img + (i.extra || '')).join('|') + JSON.stringify(cols) };
+  return { blob: new Blob([out], { type }), name, type, key: JSON.stringify(FIRMA) + curF + list.map(i => i.id + i.artnr + i.ean + i.img + (i.extra || '')).join('|') + JSON.stringify(cols) };
 }
 function xlLabels() { const n = filtered().length; $('bXl').textContent = 'Excel herunterladen (' + n + ')'; $('bShare').textContent = 'Excel teilen'; $('bXl').disabled = $('bShare').disabled = !n; }
 $('bXl').onclick = async () => {
@@ -809,8 +884,8 @@ function showApp(user) {
   if (user && (!SET || !myName)) setTimeout(() => openSettings(true), 300);
   $('sub').textContent = 'Bitte anmelden'; $('sub').hidden = !!user;
   $('who').textContent = user ? 'Angemeldet als ' + user.email : '';
-  if (user) { tab(location.hash === '#liste' ? 'list' : 'cap'); loadList(); }
-  else { $('cap').hidden = true; $('list').hidden = true; }
+  if (user) { tab(location.hash === '#liste' ? 'list' : 'cap'); loadList(); loadFirma(); }
+  else { $('cap').hidden = true; $('list').hidden = true; FIRMA = { name: '', color: '', logo: '', xl: true }; logoUrl = ''; logoImg = null; applyFirma(); }
   ready();
 }
 $('fLogin').addEventListener('submit', async e => {

@@ -14,17 +14,19 @@
    PICTURE: das entzerrte Messfoto mit Zuschnittrahmen ist das Bild
    COLOUR and TYPE: Kobalt-Titelleiste, Weiß, blasse Blau-Zonen; Space Grotesk + Inter
    LAYOUT: eine Spalte, nummerierte Schritte, Liste als Excel-Vorschau */
-:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0a0d18);--ink:light-dark(#0b0f1c,#e8ecf7);--mut:light-dark(#4d5570,#9aa3bd);--zone:light-dark(#eef2ff,#141a2e);--line:light-dark(#cfd6ea,#28314d);--co:#1240e0;--co2:light-dark(#0d32b8,#6f8dff);--ok:light-dark(#0b7a3b,#4cd284);--bad:light-dark(#b3261e,#ff8a80);--warn:light-dark(#8a5a00,#ffc85a)}
+:root{--on:#fff;color-scheme:light dark;--bg:light-dark(#ffffff,#0a0d18);--ink:light-dark(#0b0f1c,#e8ecf7);--mut:light-dark(#4d5570,#9aa3bd);--zone:light-dark(#eef2ff,#141a2e);--line:light-dark(#cfd6ea,#28314d);--co:#1240e0;--co2:light-dark(#0d32b8,#6f8dff);--ok:light-dark(#0b7a3b,#4cd284);--bad:light-dark(#b3261e,#ff8a80);--warn:light-dark(#8a5a00,#ffc85a)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
 h1,h2{font-family:"Space Grotesk",Inter,sans-serif;font-weight:600;margin:0;line-height:1.1}
-.strip{background:var(--co);color:#fff;padding:8px max(4vw,14px) 0;position:sticky;top:0;z-index:5}
+.strip{background:var(--co);color:var(--on);padding:8px max(4vw,14px) 0;position:sticky;top:0;z-index:5}
 .strip{position:sticky}.strip h1{font-size:22px}
+.brand{display:flex;align-items:center;gap:10px;min-width:0}.brand img{height:34px;max-width:110px;object-fit:contain;background:#fff;border-radius:6px;padding:3px}
+#hTitle{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .strip h1 .who1{font:500 16px Inter,sans-serif;opacity:.85;margin-left:6px;white-space:nowrap}
 .top{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .mnu{position:relative;flex:none}
-.burger{display:grid;place-items:center;width:44px;height:44px;margin-right:-8px;background:transparent;border:0;border-radius:8px;color:#fff;cursor:pointer}
+.burger{display:grid;place-items:center;width:44px;height:44px;margin-right:-8px;background:transparent;border:0;border-radius:8px;color:var(--on);cursor:pointer}
 .burger:hover,.burger[aria-expanded=true]{background:rgba(255,255,255,.14)}
 .burger:focus-visible,.menu button:focus-visible{outline:3px solid #ffb400;outline-offset:2px}
 .menu{position:absolute;right:-4px;top:calc(100% + 6px);min-width:230px;max-width:calc(100vw - 24px);background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.35);padding:6px;z-index:10}
@@ -33,14 +35,14 @@ h1,h2{font-family:"Space Grotesk",Inter,sans-serif;font-weight:600;margin:0;line
 .menu button:hover{background:var(--zone)}.menu button.dng{color:var(--bad)}
 a.btn{text-decoration:none}.strip .sub{font-size:13px;opacity:.85;margin-top:2px}
 .tabs{display:flex;gap:4px;margin-top:4px}
-.tabs button{flex:1;background:transparent;color:#fff;border:0;border-bottom:3px solid transparent;font:600 15px Inter,sans-serif;padding:10px 6px;min-height:44px;cursor:pointer;opacity:.8}
-.tabs button[aria-selected=true]{border-color:#fff;opacity:1}
+.tabs button{flex:1;background:transparent;color:var(--on);border:0;border-bottom:3px solid transparent;font:600 15px Inter,sans-serif;padding:10px 6px;min-height:44px;cursor:pointer;opacity:.8}
+.tabs button[aria-selected=true]{border-color:var(--on);opacity:1}
 main{max-width:860px;margin:0 auto;padding:16px max(4vw,14px) 60px}
 .step{border:1px solid var(--line);border-radius:10px;margin-bottom:14px;overflow:hidden}
 .step>header{display:flex;align-items:center;gap:10px;background:var(--zone);padding:10px 14px}
-.step>header b{display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--co);color:#fff;font:600 15px "Space Grotesk",sans-serif;flex:none}
+.step>header b{display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--co);color:var(--on);font:600 15px "Space Grotesk",sans-serif;flex:none}
 .step>header h2{font-size:17px}.step .body{padding:14px}
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:46px;padding:10px 16px;border-radius:8px;border:1px solid var(--co);background:var(--co);color:#fff;font:600 16px Inter,sans-serif;cursor:pointer;text-align:center}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:46px;padding:10px 16px;border-radius:8px;border:1px solid var(--co);background:var(--co);color:var(--on);font:600 16px Inter,sans-serif;cursor:pointer;text-align:center}
 .btn.sec{background:transparent;color:var(--co2);border-color:var(--line)}
 .btn.wide{width:100%}.btn:disabled{opacity:.45;cursor:not-allowed}
 .btn:focus-visible,input:focus-visible,.tabs button:focus-visible{outline:3px solid #ffb400;outline-offset:2px}
@@ -55,7 +57,7 @@ input[type=text],input[type=password],input[type=search],input[type=number]{widt
 .ed{position:relative;margin-top:12px;touch-action:none;user-select:none;-webkit-user-select:none}
 .ed canvas{display:block;width:100%;height:auto;border-radius:6px;background:#fff}
 .size{font:600 28px "Space Grotesk",sans-serif;margin-top:10px}.size small{font:500 14px Inter,sans-serif;color:var(--mut)}
-.btn[aria-pressed=true]{background:var(--co);color:#fff}
+.btn[aria-pressed=true]{background:var(--co);color:var(--on)}
 .mini{margin-top:8px;font:600 13px Inter,sans-serif;color:var(--co2);background:transparent;border:1px solid var(--line);border-radius:6px;padding:6px 10px;min-height:34px;cursor:pointer}
 .setlist label.chk{display:flex;width:100%;border-bottom:1px solid var(--line);min-height:48px}
 .editbar{background:var(--zone);border-left:4px solid var(--co);padding:10px 12px;border-radius:6px;font-size:14px;margin-bottom:8px}
@@ -87,7 +89,7 @@ table.xl{border-collapse:collapse;font-size:13px;min-width:100%}
 @keyframes sp{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.busy::after{animation:none}}
 .fbar{display:flex;gap:6px;overflow-x:auto;padding-bottom:6px;margin-bottom:8px;scrollbar-width:thin}
 .chip{flex:none;display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:6px 12px;border-radius:999px;border:1px solid var(--line);background:transparent;color:var(--ink);font:500 14px Inter,sans-serif;cursor:pointer;white-space:nowrap}
-.chip[aria-pressed=true]{background:var(--co);border-color:var(--co);color:#fff}
+.chip[aria-pressed=true]{background:var(--co);border-color:var(--co);color:var(--on)}
 .chip.add{color:var(--co2);border-style:dashed}.chip small{opacity:.75;font-size:12px}
 .chip:focus-visible,select:focus-visible{outline:3px solid #ffb400;outline-offset:2px}
 .factions{display:flex;gap:8px;align-items:center;margin:-2px 0 10px;font-size:13px;color:var(--mut)}
@@ -102,13 +104,18 @@ select{width:100%;font:16px Inter,sans-serif;padding:10px 12px;border-radius:8px
 .frow{display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--line);min-height:56px;padding:6px 0}
 .frow .fn{flex:1;font-weight:500;overflow-wrap:anywhere}.frow .fn small{color:var(--mut);font-weight:400;margin-left:6px}
 .frow .mini{margin:0}
+.firm{border:1px solid var(--line);border-radius:10px;padding:12px 14px}.firm summary{font-weight:600;cursor:pointer;min-height:28px}
+.flogo{height:56px;max-width:160px;object-fit:contain;background:#fff;border:1px solid var(--line);border-radius:6px;padding:4px}
+.fcolor{width:64px;height:46px;border:1px solid var(--line);border-radius:8px;padding:2px;background:var(--bg)}
+.xlhead{display:flex;align-items:center;gap:12px;padding:10px 12px;border:1px solid var(--line);border-bottom:0;border-radius:8px 8px 0 0;background:#fff;color:#111}
+.xlhead img{height:40px;max-width:140px;object-fit:contain}.xlhead b{font:600 18px "Space Grotesk",sans-serif;display:block}.xlhead small{color:#555;font-size:12px}
 [hidden]{display:none!important}
 </style>
 </head>
 <body>
 <div class="strip">
   <div class="top">
-    <h1>Artikel-Erfassung<span class="who1" id="hName" hidden></span></h1>
+    <h1 class="brand"><img id="hLogo" alt="" hidden><span id="hTitle">Artikel-Erfassung</span><span class="who1" id="hName" hidden></span></h1>
     <div class="mnu">
       <button id="bMenu" class="burger" aria-label="Menü" aria-haspopup="true" aria-expanded="false" aria-controls="menu" hidden>
         <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
@@ -210,6 +217,7 @@ select{width:100%;font:16px Inter,sans-serif;padding:10px 12px;border-radius:8px
   </div>
   <p class="hint" id="xlNote">Vorschau der Excel-Datei. Bilder in der Vorschau verkleinert, in Excel 1:1 (beim Drucken mit 100 %). Zeile antippen zum Bearbeiten.</p>
   <div class="pginfo" id="pgInfo" hidden></div>
+  <div class="xlhead" id="xlHead" hidden><img id="xlLogo" alt="" hidden><div><b id="xlName"></b><small id="xlSub"></small></div></div>
   <div class="xlw"><table class="xl" id="tbl">
     <thead id="th"></thead>
     <tbody id="tb"><tr><td colspan="9" class="empty" id="emptyMsg">Liste wird geladen …</td></tr></tbody>
@@ -225,6 +233,19 @@ select{width:100%;font:16px Inter,sans-serif;padding:10px 12px;border-radius:8px
   <p class="hint" style="margin-bottom:10px">Gilt für die Vorschau und die Excel-Datei. Später jederzeit unter „Einstellungen“ änderbar.</p>
   <div id="setList" class="setlist"></div>
   <div id="setExtraWrap" style="margin-top:10px"><label for="setExtra">Name für das eigene Feld</label><input type="text" id="setExtra" maxlength="40" placeholder="z. B. Lagerort, Bemerkung, Lieferant"></div>
+  <details id="firmBox" class="firm" style="margin-top:16px">
+    <summary>Firmen-Design (optional, gilt für alle)</summary>
+    <p class="hint">Firmenname, Logo und Farbe erscheinen oben in der App und als Kopf in der Excel-Datei.</p>
+    <label for="firmName" style="margin-top:10px">Firmenname</label><input type="text" id="firmName" maxlength="60" placeholder="z. B. Muster Haustechnik GmbH">
+    <label style="margin-top:12px">Logo</label>
+    <div class="row"><img id="fLogoPrev" class="flogo" alt="Logo-Vorschau" hidden>
+      <label class="btn sec" for="fLogo">Logo auswählen</label><input class="file" type="file" id="fLogo" accept="image/*">
+      <button class="btn sec" id="fLogoDel" type="button" hidden>Logo entfernen</button></div>
+    <label for="fColor" style="margin-top:12px">Farbe</label>
+    <div class="row"><input type="color" id="fColor" value="#1240e0" class="fcolor"><button class="btn sec" id="fColorReset" type="button">Standardfarbe</button></div>
+    <label class="chk" style="margin-top:8px"><input type="checkbox" id="fXl" checked> Firmenkopf in der Excel-Datei</label>
+    <div class="st" id="fSt"></div>
+  </details>
   <div class="st" id="setSt"></div>
   <div class="row" style="margin-top:14px"><button class="btn" id="setOk">Speichern</button><button class="btn sec" id="setCancel">Abbrechen</button></div>
 </div></div>
@@ -280,9 +301,9 @@ select{width:100%;font:16px Inter,sans-serif;padding:10px 12px;border-radius:8px
 <div class="toast" id="toast"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"></script>
-<script src="config.js?v=10"></script>
-<script src="vision.js?v=10"></script>
-<script src="xlsx.js?v=10"></script>
-<script src="app.js?v=10"></script>
+<script src="config.js?v=11"></script>
+<script src="vision.js?v=11"></script>
+<script src="xlsx.js?v=11"></script>
+<script src="app.js?v=11"></script>
 </body>
 </html>
