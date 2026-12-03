@@ -43,7 +43,23 @@ function bmpCanvas(b) { const c = document.createElement('canvas'); c.width = b.
 
 // ---------- Barcode ----------
 let zxP = null;
+// Starker Scanner: ZXing-C++ als WebAssembly (lädt beim ersten Gebrauch ca. 1 MB)
+const ZXW_URL = 'https://cdn.jsdelivr.net/npm/zxing-wasm@3.1.8/dist/iife/reader/index.js';
+let zxwP = null;
+async function decodeWasm(im) {
+  if (!window.ZXingWASM) await (zxwP = zxwP || loadScript(ZXW_URL).catch(e => { zxwP = null; throw e; }));
+  const opts = { formats: ['EAN13', 'EAN8'], tryHarder: true, tryRotate: true, tryInvert: false, tryDownscale: true, maxNumberOfSymbols: 8 };
+  const W = im.naturalWidth || im.width, H = im.naturalHeight || im.height;
+  for (const side of [Math.min(3000, Math.max(W, H)), 1600, 1000]) {
+    const c = toCanvas(im, side), d = c.getContext('2d').getImageData(0, 0, c.width, c.height);
+    const res = await ZXingWASM.readBarcodes(d, opts);
+    const hit = (res || []).map(r => r.text).find(X.eanValid);
+    if (hit) return hit;
+  }
+  return null;
+}
 async function decodeEAN(im) {
+  try { const r = await decodeWasm(im); if (r) return r; } catch (e) {}
   if ('BarcodeDetector' in window) {
     try {
       const f = await BarcodeDetector.getSupportedFormats();
@@ -194,58 +210,6 @@ async function readLabel(file, fromPart, opt) {
   ready();
 }
 $('fLabel').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) readLabel(f).catch(err => { $('lSt').classList.remove('busy'); st('lSt', 'Fehler: ' + err.message, 'bad'); }); });
-
-// ---------- Eigene Kamera fürs Teil-Foto (Licht automatisch an) ----------
-const CAM = { stream: null, track: null, mode: null, torch: false, scanT: 0, busy: false };
-function camCover() { // Abbildung Bildschirm -> Videopixel (object-fit: cover)
-  const v = $('camV'), W = v.clientWidth, H = v.clientHeight, vw = v.videoWidth, vh = v.videoHeight, s = Math.max(W / vw, H / vh);
-  return { s, ox: (W - vw * s) / 2, oy: (H - vh * s) / 2 };
-}
-function frameCanvas() { const v = $('camV'), c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight; c.getContext('2d').drawImage(v, 0, 0); return c; }
-async function setTorch(on) {
-  if (!CAM.track) return false;
-  try { await CAM.track.applyConstraints({ advanced: [{ torch: !!on }] }); CAM.torch = !!on; }
-  catch (e) { CAM.torch = false; if (on) $('camMsg').textContent = 'Licht lässt sich auf diesem Handy hier nicht einschalten.'; }
-  $('camTorch').setAttribute('aria-pressed', CAM.torch); $('camTorch').textContent = CAM.torch ? 'Licht an' : 'Licht aus';
-  return CAM.torch;
-}
-function closeCam() {
-  clearTimeout(CAM.scanT); CAM.scanT = 0;
-  if (CAM.stream) CAM.stream.getTracks().forEach(t => t.stop());
-  CAM.stream = CAM.track = null; CAM.mode = null; CAM.busy = false; $('camV').srcObject = null; $('cam').hidden = true;
-  document.body.style.overflow = '';
-}
-async function openCam(mode) {
-  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { $('fPart').click(); return; }
-  CAM.mode = mode; $('cam').hidden = false; document.body.style.overflow = 'hidden';
-  $('camTitle').textContent = 'Messblatt mit Teil fotografieren'; $('camFrame').hidden = false;
-  $('camMsg').textContent = 'Alle 4 Ecken-Marker ins Bild, dann auslösen.';
-  try {
-    CAM.stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 4096 }, height: { ideal: 3072 } } });
-  } catch (e) {
-    closeCam(); toast('Kamera nicht verfügbar – bitte Zugriff erlauben oder „Foto wählen“ nutzen.'); return;
-  }
-  CAM.track = CAM.stream.getVideoTracks()[0];
-  const v = $('camV'); v.srcObject = CAM.stream; await v.play().catch(() => {});
-  await new Promise(r => { if (v.videoWidth) r(); else v.onloadedmetadata = () => r(); });
-  await setTorch(true);
-}
-async function takePart() {
-  if (CAM.busy) return; CAM.busy = true;
-  let blob = null;
-  if ('ImageCapture' in window) { // Android: volle Fotoauflösung, Blitz
-    try { blob = await new ImageCapture(CAM.track).takePhoto({ fillLightMode: CAM.torch ? 'flash' : 'off' }); } catch (e) { blob = null; }
-  }
-  if (!blob) blob = await blobOf(frameCanvas(), 'image/jpeg', 0.92);
-  closeCam();
-  readPart(blob).catch(err => { $('pSt').classList.remove('busy'); st('pSt', 'Fehler: ' + err.message, 'bad'); });
-}
-$('bCamPart').onclick = () => openCam('part');
-$('camX').onclick = closeCam;
-$('camTorch').onclick = () => setTorch(!CAM.torch);
-$('camShot').onclick = () => { if (CAM.mode === 'part') takePart(); };
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && CAM.mode) closeCam(); });
-document.addEventListener('visibilitychange', () => { if (document.hidden && CAM.mode) closeCam(); });
 
 // ---------- Teil-Foto ----------
 const LP = 4;
