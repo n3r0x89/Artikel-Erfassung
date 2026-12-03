@@ -10,6 +10,10 @@ Handy-Web-App: Artikel mit Etikett fotografieren, Teil auf dem Messblatt maßget
 3. **Freigeben** – landet in der gemeinsamen Liste.
 4. **Liste & Excel** – Vorschau, Bearbeiten/Löschen, Excel herunterladen oder direkt teilen (Mail, WhatsApp …).
 
+**Ordner:** In „Liste & Excel“ lassen sich Ordner anlegen, umbenennen und löschen. Beim Freigeben und Bearbeiten wählt man den Ordner; Liste und Excel zeigen dann nur diesen Ordner. Wird ein Ordner gelöscht, landen seine Artikel unter „Ohne Ordner“.
+
+**A4-Seiten:** Die Liste zeigt, wie viele A4-Seiten der Ausdruck (100 %, Hochformat) ergibt, wie voll die letzte Seite ist und wo jeweils eine neue Seite beginnt.
+
 Welche Spalten in Liste und Excel stehen (Bild, Barcode, Artikelnummer, EAN, eigenes Feld, Maße, Erfasst am, Erfasst von), wird beim ersten Start abgefragt und ist unter „Einstellungen“ änderbar (je Gerät gespeichert).
 
 Messblatt: `Messblatt A4.pdf` mit 100 % („Tatsächliche Größe“) drucken. Den 100-mm-Kontrollbalken nachmessen; Abweichungen in der App unter „Druck-Korrektur“ eintragen.
@@ -28,4 +32,5 @@ Hinweis: Supabase pausiert kostenlose Projekte nach 1 Woche ohne Nutzung (Warn-M
 - `xlsx.js` – EAN-Strichcode und Excel-Erzeugung (ohne Bibliotheken)
 - `config.js` – Supabase-Adresse und öffentlicher Schlüssel
 - `supabase-setup.sql` – Datenbank, Foto-Speicher, Zugriffsregeln
+- `supabase-update-ordner.sql` – nachträglich: Ordner für bestehende Installationen
 - `Messblatt A4.pdf` / `sheet.py` – Messblatt und Generator

@@ -5,11 +5,13 @@ const CFG = window.APP_CONFIG;
 const ZXING_URL = 'https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js';
 const TESS_URL = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
 let sb = null, me = null, items = [], editing = null, urls = {};
+let folders = [], foldersOk = true, curF = ls0('folder') || 'all';
 const S = { labelCanvas: null, eanAuto: false, artAuto: false, part: null, rect: null };
 
 function toast(t) { const el = $('toast'); el.textContent = t; el.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('on'), 3200); }
 function st(id, txt, cls) { const el = $(id); el.textContent = txt || ''; el.className = 'st' + (cls ? ' ' + cls : ''); }
 const fmt = n => (Math.round(n * 10) / 10).toLocaleString('de-DE');
+function ls0(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
 const ls = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} } };
 const calK = () => { const v = parseFloat($('iCal').value); return v >= 90 && v <= 110 ? v / 100 : 1; };
 if (ls.get('kalib')) $('iCal').value = ls.get('kalib');
@@ -382,6 +384,7 @@ $('pvOk').onclick = async () => {
   const b = $('pvOk'); b.disabled = true; b.classList.add('busy');
   try {
     const row = { ean: pending.ean, artnr: pending.artnr };
+    if (foldersOk && folders.length) row.ordner_id = $('relF').value || null;
     if (pending.extra !== undefined) row.extra = pending.extra || null;
     let path = null;
     if (pending.fin) {
@@ -398,7 +401,8 @@ $('pvOk').onclick = async () => {
     toast((S.edit ? 'Gespeichert ✓ (' : 'In der Liste ✓ (') + (pending.artnr || pending.ean || '') + ')');
     $('pv').classList.remove('on');
     const wasEdit = !!S.edit;
-    reset(); await loadList();
+    reset(); if (wasEdit) $('relF').value = curF !== 'all' && curF !== 'none' ? curF : ''; await loadList();
+    if (row.ordner_id && curF !== 'all' && curF !== row.ordner_id) { setFolder(row.ordner_id); }
     if (wasEdit) tab('list');
   } catch (e) { const m = String(e.message || e); st('pvSt', /extra/.test(m) && /column|schema/i.test(m) ? 'Für das eigene Feld fehlt noch eine Spalte in Supabase – bitte das kurze SQL aus der Anleitung ausführen.' : 'Speichern fehlgeschlagen: ' + m, 'bad'); }
   b.disabled = false; b.classList.remove('busy');
@@ -431,7 +435,8 @@ function barcodeCanvas(code) {
 
 // ---------- Liste / Vorschau ----------
 const dt = t => new Date(t).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-function filtered() { const q = $('iQ').value.trim().toLowerCase(); return q ? items.filter(i => (i.artnr || '').toLowerCase().includes(q) || (i.ean || '').includes(q)) : items; }
+const inFolder = it => curF === 'all' || (curF === 'none' ? !it.ordner_id : it.ordner_id === curF);
+function filtered() { const q = $('iQ').value.trim().toLowerCase(), f = items.filter(inFolder); return q ? f.filter(i => (i.artnr || '').toLowerCase().includes(q) || (i.ean || '').includes(q)) : f; }
 async function signUrls(paths) {
   const need = paths.filter(p => !urls[p]);
   for (let i = 0; i < need.length; i += 100) {
@@ -444,10 +449,121 @@ async function loadList() {
   const { data, error } = await sb.from(CFG.table).select('*').order('created_at', { ascending: false }).limit(2000);
   if (error) { $('tb').textContent = ''; const tr = $('tb').insertRow(), td = tr.insertCell(); td.colSpan = 9; td.className = 'empty'; td.textContent = 'Liste nicht ladbar: ' + error.message; return; }
   items = data || [];
+  const fr = await sb.from('ordner').select('*').order('name');
+  foldersOk = !fr.error; folders = fr.data || [];
+  if (curF !== 'all' && curF !== 'none' && !folders.some(f => f.id === curF)) setFolder('all');
+  fillFolderSelects();
   $('cnt').textContent = items.length ? '(' + items.length + ')' : '';
   checkEan();
   if (!$('list').hidden) render();
 }
+// ---------- Ordner ----------
+const folderName = id => { const f = folders.find(x => x.id === id); return f ? f.name : ''; };
+function setFolder(id) { curF = id; ls.set('folder', id); }
+function fillFolderSelects() {
+  const has = foldersOk && folders.length > 0;
+  for (const id of ['relF', 'mF']) {
+    const sel = $(id), keep = sel.value; sel.textContent = '';
+    sel.append(new Option('Ohne Ordner', ''));
+    folders.forEach(f => sel.append(new Option(f.name, f.id)));
+    sel.value = folders.some(f => f.id === keep) ? keep : '';
+  }
+  $('relFWrap').hidden = $('mFWrap').hidden = !has;
+  if (has && !S.edit && !$('relF').dataset.touched && curF !== 'all' && curF !== 'none') $('relF').value = curF;
+}
+$('relF').onchange = () => { $('relF').dataset.touched = '1'; };
+function renderFolders() {
+  const bar = $('fbar'); bar.textContent = '';
+  $('fMissing').hidden = foldersOk; bar.hidden = !foldersOk;
+  if (!foldersOk) { $('factions').hidden = true; return; }
+  const chip = (id, label, n, cls) => {
+    const b = document.createElement('button'); b.className = 'chip' + (cls ? ' ' + cls : '');
+    b.append(label); if (n !== undefined) { const sm = document.createElement('small'); sm.textContent = n; b.append(sm); }
+    if (id) { b.setAttribute('aria-pressed', curF === id ? 'true' : 'false'); b.onclick = () => { setFolder(id); fillFolderSelects(); render(); }; }
+    bar.append(b); return b;
+  };
+  chip('all', 'Alle', items.length);
+  folders.forEach(f => chip(f.id, '📁 ' + f.name, items.filter(i => i.ordner_id === f.id).length));
+  const none = items.filter(i => !i.ordner_id).length;
+  if (folders.length && (none || curF === 'none')) chip('none', 'Ohne Ordner', none);
+  chip(null, '+ Neuer Ordner', undefined, 'add').onclick = () => openFolderModal(null);
+  const isF = curF !== 'all' && curF !== 'none';
+  $('factions').hidden = !isF;
+  if (isF) { $('fName').textContent = 'Ordner „' + folderName(curF) + '“'; $('bFDel').dataset.c = ''; $('bFDel').textContent = 'Ordner löschen'; }
+  const act = bar.querySelector('[aria-pressed=true]'); if (act) act.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+let fmEdit = null;
+function openFolderModal(id) {
+  fmEdit = id; $('fmTitle').textContent = id ? 'Ordner umbenennen' : 'Neuer Ordner';
+  $('fmOk').textContent = id ? 'Speichern' : 'Anlegen'; $('fmName').value = id ? folderName(id) : ''; st('fmSt', '');
+  $('fm').classList.add('on'); setTimeout(() => $('fmName').focus(), 50);
+}
+const closeFm = () => $('fm').classList.remove('on');
+$('fmCancel').onclick = closeFm; $('fm').addEventListener('click', e => { if (e.target === $('fm')) closeFm(); });
+$('fmForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const name = $('fmName').value.trim().slice(0, 60);
+  if (!name) return st('fmSt', 'Bitte einen Namen eingeben.', 'bad');
+  if (folders.some(f => f.id !== fmEdit && f.name.toLowerCase() === name.toLowerCase())) return st('fmSt', 'Diesen Ordner gibt es schon.', 'bad');
+  const b = $('fmOk'); b.disabled = true;
+  const res = fmEdit ? await sb.from('ordner').update({ name }).eq('id', fmEdit)
+    : await sb.from('ordner').insert({ name, created_by_email: me.email }).select().single();
+  b.disabled = false;
+  if (res.error) return st('fmSt', 'Fehlgeschlagen: ' + res.error.message, 'bad');
+  if (!fmEdit) { setFolder(res.data.id); $('relF').dataset.touched = ''; }
+  closeFm(); toast(fmEdit ? 'Ordner umbenannt' : 'Ordner „' + name + '“ angelegt'); await loadList();
+});
+$('bFRen').onclick = () => openFolderModal(curF);
+$('bFDel').onclick = async () => {
+  const b = $('bFDel'), n = items.filter(i => i.ordner_id === curF).length;
+  if (!b.dataset.c) { b.dataset.c = '1'; b.textContent = n ? 'Wirklich? ' + n + ' Artikel → „Ohne Ordner“' : 'Wirklich löschen?'; return; }
+  const { error } = await sb.from('ordner').delete().eq('id', curF);
+  if (error) { toast('Löschen fehlgeschlagen: ' + error.message); return; }
+  toast('Ordner gelöscht' + (n ? ' – Artikel liegen jetzt unter „Ohne Ordner“' : '')); setFolder('all'); await loadList();
+};
+
+// ---------- A4-Seiten (wie Excel druckt: Hochformat, Ränder oben/unten 12,7 mm, links/rechts 10,2 mm, Kopfzeile auf jeder Seite) ----------
+const PAGE = { h: 297 - 2 * 12.7, w: 210 - 2 * 10.16 }, PT = 25.4 / 72, HEAD_MM = 20 * PT;
+const BAR_MM = { w: (11 + 95 + 7) * 0.33, h: 80 * 0.33 };
+function rowMM(it, cols) {
+  let h = 6;
+  for (const c of cols) { if (c.k === 'img') h = Math.max(h, it.hmm || 0); if (c.k === 'bar' && it.ean && X.eanValid(it.ean)) h = Math.max(h, BAR_MM.h); }
+  return Math.min(409, Math.max(20, (h + 4) / PT)) * PT;
+}
+function colsMM(list, cols) {
+  const wChars = mm => Math.min(255, Math.ceil((mm * 96 / 25.4 + 14) / 7));
+  return cols.reduce((sum, c) => {
+    let w = c.w || 16;
+    if (c.k === 'img') w = wChars(Math.max(20, ...list.map(i => i.wmm || 0)));
+    if (c.k === 'bar') w = wChars(list.some(i => i.ean && X.eanValid(i.ean)) ? BAR_MM.w : 20);
+    return sum + (w * 7 + 5) * 25.4 / 96;
+  }, 0);
+}
+function paginate(list, cols) {
+  const brk = new Set(); let used = HEAD_MM, n = 1, sum = 0;
+  list.forEach((it, i) => {
+    const r = rowMM(it, cols); sum += r;
+    if (used + r > PAGE.h + 0.01 && used > HEAD_MM) { brk.add(i); n++; used = HEAD_MM; }
+    used += r;
+  });
+  return { brk, n, used, avg: list.length ? sum / list.length : 0, width: colsMM(list, cols) };
+}
+function renderPages(list, cols) {
+  const box = $('pgInfo');
+  if (!list.length) { box.hidden = true; return null; }
+  const P = paginate(list, cols), free = Math.max(0, PAGE.h - P.used), pct = Math.round((P.used / PAGE.h) * 100);
+  const more = P.avg ? Math.floor(free / P.avg) : 0;
+  box.textContent = '';
+  const t = document.createElement('div');
+  t.innerHTML = '<b>' + list.length + ' Artikel = ' + P.n + ' A4-Seite' + (P.n > 1 ? 'n' : '') + '</b> · Seite ' + P.n + ' zu ' + pct + ' % voll – ' +
+    (more > 0 ? 'Platz für etwa ' + more + ' weitere' + (more === 1 ? 'n Artikel' : ' Artikel') + ' ähnlicher Größe' : 'die nächste Seite beginnt bald');
+  const m = document.createElement('div'); m.className = 'meter'; const bar = document.createElement('i'); bar.style.width = Math.min(100, pct) + '%'; m.append(bar);
+  box.append(t, m);
+  if (P.width > PAGE.w + 1) { const w = document.createElement('div'); w.className = 'w'; w.textContent = 'Achtung: Die Spalten sind zusammen ca. ' + Math.round(P.width) + ' mm breit, auf A4 passen ' + Math.round(PAGE.w) + ' mm. Excel druckt die rechten Spalten dann auf eigene Seiten – unter „Einstellungen“ Spalten abwählen.'; box.append(w); }
+  box.hidden = false;
+  return P;
+}
+
 // ---------- Spalten-Auswahl ----------
 const COLS = [
   { k: 'img', h: 'Bild (maßstäblich)', type: 'img' },
@@ -506,6 +622,7 @@ function textOf(k, it) {
   return k === 'art' ? it.artnr || '' : k === 'ean' ? it.ean || '' : k === 'extra' ? it.extra || '' : k === 'size' ? sizeTxt(it) : k === 'date' ? dt(it.created_at) : k === 'by' ? it.created_by_email || '' : '';
 }
 async function render() {
+  renderFolders();
   const list = filtered(), tb = $('tb'), cols = activeCols();
   if (shareFile) shareFile.stale = true; xlLabels();
   const th = $('th'); th.textContent = '';
@@ -515,10 +632,13 @@ async function render() {
   const e0 = document.createElement('th'); r1.append(e0); const e1 = document.createElement('th'); r2.append(e1);
   if (cols.some(c => c.k === 'img')) await signUrls(list.map(i => i.img));
   tb.textContent = '';
-  if (!list.length) { const tr = tb.insertRow(), td = tr.insertCell(); td.colSpan = cols.length + 2; td.className = 'empty'; td.textContent = items.length ? 'Keine Treffer.' : 'Noch keine Artikel freigegeben.'; return; }
+  const P = renderPages(list, cols);
+  if (!list.length) { const tr = tb.insertRow(), td = tr.insertCell(); td.colSpan = cols.length + 2; td.className = 'empty'; td.textContent = $('iQ').value.trim() ? 'Keine Treffer.' : curF !== 'all' ? 'In diesem Ordner ist noch nichts.' : 'Noch keine Artikel freigegeben.'; return; }
   const maxW = Math.max(...list.map(i => i.wmm || 10)), avail = Math.min(260, Math.max(120, window.innerWidth * 0.4)), sc = Math.min(2, avail / maxW);
   $('xlNote').textContent = 'Vorschau der Excel-Datei' + (cols.some(c => c.k === 'img') ? ', Bilder im Maßstab ca. 1 : ' + fmt(3.78 / sc) + ' – in Excel 1 : 1 (beim Drucken mit 100 %)' : '') + '. Zeile antippen zum Bearbeiten.';
+  let pg = 1;
   list.forEach((it, n) => {
+    if (P && P.brk.has(n)) { const br = tb.insertRow(); br.className = 'pg'; const bd = br.insertCell(); bd.colSpan = cols.length + 2; const sp = document.createElement('span'); sp.textContent = 'Seite ' + pg + ' voll · ab hier Seite ' + (++pg); bd.append(sp); }
     const tr = tb.insertRow(); tr.className = 'it'; tr.tabIndex = 0;
     const rn = tr.insertCell(); rn.className = 'rn'; rn.textContent = n + 2;
     for (const c of cols) {
@@ -537,7 +657,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) load
 
 // ---------- Bearbeiten ----------
 function openEdit(it) {
-  editing = it; $('mImg').src = urls[it.img] || ''; $('mArt').value = it.artnr || ''; $('mEan').value = it.ean || ''; $('mExtra').value = it.extra || ''; st('mSt', '');
+  editing = it; $('mImg').src = urls[it.img] || ''; $('mArt').value = it.artnr || ''; $('mEan').value = it.ean || ''; $('mExtra').value = it.extra || ''; $('mF').value = it.ordner_id || ''; st('mSt', '');
   $('mDel').textContent = 'Löschen'; $('mDel').dataset.c = ''; $('mod').classList.add('on');
 }
 $('mRedo').onclick = () => {
@@ -545,6 +665,7 @@ $('mRedo').onclick = () => {
   S.edit = it; $('editName').textContent = it.artnr || it.ean || 'Artikel';
   $('editBar').hidden = false;
   $('iArt').value = it.artnr || ''; $('iEan').value = it.ean || ''; $('iExtra').value = it.extra || ''; checkEan();
+  $('relF').value = it.ordner_id || '';
   tab('cap'); ready();
 };
 const closeEdit = () => { $('mod').classList.remove('on'); editing = null; };
@@ -556,6 +677,7 @@ $('mSave').onclick = async () => {
   if (!ean && !art) return st('mSt', 'EAN oder Artikelnummer angeben.', 'bad');
   const upd = { ean: ean || null, artnr: art.slice(0, 80) || null };
   if ((SET || DEF_SET).on.extra) upd.extra = $('mExtra').value.trim().slice(0, 200) || null;
+  if (foldersOk && folders.length) upd.ordner_id = $('mF').value || null;
   const { error } = await sb.from(CFG.table).update(upd).eq('id', editing.id);
   if (error) return st('mSt', 'Speichern fehlgeschlagen: ' + error.message, 'bad');
   toast('Gespeichert'); closeEdit(); loadList();
@@ -589,8 +711,9 @@ async function makeXlsx(btn) {
   }
   const out = X.build(rows, cols);
   const d = new Date(), stamp = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
-  const name = 'Artikelliste ' + stamp + '.xlsx', type = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-  return { blob: new Blob([out], { type }), name, type, key: list.map(i => i.id + i.artnr + i.ean + i.img + (i.extra || '')).join('|') + JSON.stringify(cols) };
+  const fn = curF === 'none' ? 'Ohne Ordner' : folderName(curF), safe = fn.replace(/[^\p{L}\p{N} ._-]/gu, '').trim();
+  const name = 'Artikelliste ' + (safe ? safe + ' ' : '') + stamp + '.xlsx', type = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+  return { blob: new Blob([out], { type }), name, type, key: curF + list.map(i => i.id + i.artnr + i.ean + i.img + (i.extra || '')).join('|') + JSON.stringify(cols) };
 }
 function xlLabels() { const n = filtered().length; $('bXl').textContent = 'Excel herunterladen (' + n + ')'; $('bShare').textContent = 'Excel teilen'; $('bXl').disabled = $('bShare').disabled = !n; }
 $('bXl').onclick = async () => {
@@ -655,6 +778,6 @@ $('bOut').onclick = async () => { menu(false); await sb.auth.signOut(); items = 
   showApp(data.session ? data.session.user : null);
   sb.auth.onAuthStateChange((ev, session) => { if (ev === 'SIGNED_OUT') showApp(null); });
   // Live-Aktualisierung, wenn Kollegen etwas freigeben
-  try { sb.channel('artikel').on('postgres_changes', { event: '*', schema: 'public', table: CFG.table }, () => loadList()).subscribe(); } catch (e) {}
+  try { sb.channel('artikel').on('postgres_changes', { event: '*', schema: 'public', table: CFG.table }, () => loadList()).on('postgres_changes', { event: '*', schema: 'public', table: 'ordner' }, () => loadList()).subscribe(); } catch (e) {}
 })();
 }

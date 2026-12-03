@@ -84,6 +84,20 @@ table.xl{border-collapse:collapse;font-size:13px;min-width:100%}
 .toast.on{opacity:1}
 .busy::after{content:"";width:14px;height:14px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;display:inline-block;animation:sp .8s linear infinite;vertical-align:-2px;margin-left:6px}
 @keyframes sp{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.busy::after{animation:none}}
+.fbar{display:flex;gap:6px;overflow-x:auto;padding-bottom:6px;margin-bottom:8px;scrollbar-width:thin}
+.chip{flex:none;display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:6px 12px;border-radius:999px;border:1px solid var(--line);background:transparent;color:var(--ink);font:500 14px Inter,sans-serif;cursor:pointer;white-space:nowrap}
+.chip[aria-pressed=true]{background:var(--co);border-color:var(--co);color:#fff}
+.chip.add{color:var(--co2);border-style:dashed}.chip small{opacity:.75;font-size:12px}
+.chip:focus-visible,select:focus-visible{outline:3px solid #ffb400;outline-offset:2px}
+.factions{display:flex;gap:8px;align-items:center;margin:-2px 0 10px;font-size:13px;color:var(--mut)}
+select{width:100%;font:16px Inter,sans-serif;padding:10px 12px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);min-height:46px}
+.pginfo{border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-bottom:10px;font-size:14px}
+.pginfo .meter{height:8px;border-radius:4px;background:var(--zone);overflow:hidden;margin-top:6px}
+.pginfo .meter i{display:block;height:100%;background:var(--co2)}
+.pginfo .w{color:var(--warn);font-size:13px;margin-top:6px}
+.xl tr.pg td{background:transparent;border-left:0;border-right:0;padding:0;height:22px;position:relative}
+.xl tr.pg td::before{content:"";position:absolute;left:0;right:0;top:50%;border-top:2px dashed var(--co2)}
+.xl tr.pg td span{position:relative;background:var(--bg);color:var(--co2);font:600 12px Inter,sans-serif;padding:0 8px;margin-left:34px}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -163,6 +177,7 @@ table.xl{border-collapse:collapse;font-size:13px;min-width:100%}
 
   <div class="step"><header><b>3</b><h2>Prüfen und freigeben</h2></header><div class="body">
     <div class="editbar" id="editBar" hidden>Du bearbeitest <b id="editName"></b>. Neue Fotos sind freiwillig – ohne neues Teil-Foto bleibt das alte Bild.</div>
+    <div id="relFWrap" hidden style="margin-bottom:6px"><label for="relF">Ordner</label><select id="relF"></select></div>
     <div class="st" id="relSt">Noch nicht bereit: Etikett-Daten und Teil-Foto fehlen.</div>
     <button class="btn wide" id="bRel" disabled style="margin-top:8px">Vorschau ansehen</button>
     <button class="btn sec wide" id="bReset" style="margin-top:8px">Neuen Artikel beginnen</button>
@@ -179,12 +194,16 @@ table.xl{border-collapse:collapse;font-size:13px;min-width:100%}
 </section>
 
 <section id="list" hidden>
+  <div class="fbar" id="fbar" role="toolbar" aria-label="Ordner"></div>
+  <div class="factions" id="factions" hidden><span id="fName"></span><button class="mini" id="bFRen" style="margin:0">Umbenennen</button><button class="mini" id="bFDel" style="margin:0;color:var(--bad)">Ordner löschen</button></div>
+  <p class="st warn" id="fMissing" hidden>Für Ordner fehlt noch eine Tabelle in Supabase – bitte einmal den Inhalt von <b>supabase-update-ordner.sql</b> im SQL Editor ausführen.</p>
   <div class="toolbar">
     <div><label for="iQ">Suchen</label><input type="search" id="iQ" placeholder="Artikelnummer oder EAN"></div>
     <button class="btn" id="bXl" disabled>Excel herunterladen</button>
     <button class="btn sec" id="bShare" disabled>Excel teilen</button>
   </div>
   <p class="hint" id="xlNote">Vorschau der Excel-Datei. Bilder in der Vorschau verkleinert, in Excel 1:1 (beim Drucken mit 100 %). Zeile antippen zum Bearbeiten.</p>
+  <div class="pginfo" id="pgInfo" hidden></div>
   <div class="xlw"><table class="xl" id="tbl">
     <thead id="th"></thead>
     <tbody id="tb"><tr><td colspan="9" class="empty" id="emptyMsg">Liste wird geladen …</td></tr></tbody>
@@ -223,6 +242,7 @@ table.xl{border-collapse:collapse;font-size:13px;min-width:100%}
   <div class="fields" style="grid-template-columns:minmax(0,1fr)">
     <div><label for="mArt">Artikelnummer</label><input type="text" id="mArt"></div>
     <div><label for="mEan">EAN</label><input type="text" id="mEan" inputmode="numeric"></div>
+    <div id="mFWrap" hidden><label for="mF">Ordner</label><select id="mF"></select></div>
     <div id="mExtraWrap" hidden><label for="mExtra" id="mExtraL">Eigenes Feld</label><input type="text" id="mExtra"></div>
   </div>
   <div class="st" id="mSt"></div>
@@ -235,12 +255,18 @@ table.xl{border-collapse:collapse;font-size:13px;min-width:100%}
     <button class="btn sec wide" id="mRedo">Fotos neu aufnehmen / Barcode nachscannen</button>
   </div>
 </div></div>
+<div class="modal" id="fm"><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="fmTitle">
+  <h2 id="fmTitle" style="font-size:20px;margin-bottom:12px">Neuer Ordner</h2>
+  <form id="fmForm"><label for="fmName">Name</label><input type="text" id="fmName" maxlength="60" autocomplete="off" placeholder="z. B. Schrauben, Kunde Müller, Lager 2">
+  <div class="st" id="fmSt"></div>
+  <div class="row" style="margin-top:12px"><button class="btn" id="fmOk" type="submit">Anlegen</button><button class="btn sec" id="fmCancel" type="button">Abbrechen</button></div></form>
+</div></div>
 <div class="toast" id="toast"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"></script>
-<script src="config.js?v=7"></script>
-<script src="vision.js?v=7"></script>
-<script src="xlsx.js?v=7"></script>
-<script src="app.js?v=7"></script>
+<script src="config.js?v=8"></script>
+<script src="vision.js?v=8"></script>
+<script src="xlsx.js?v=8"></script>
+<script src="app.js?v=8"></script>
 </body>
 </html>
