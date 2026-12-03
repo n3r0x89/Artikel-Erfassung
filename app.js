@@ -162,22 +162,26 @@ function checkEan() {
 $('iEan').addEventListener('input', () => { S.eanAuto = false; checkEan(); });
 $('iArt').addEventListener('input', () => { S.artAuto = false; ready(); });
 
-async function readLabel(file, fromPart) {
+async function readLabel(file, fromPart, opt) {
+  opt = opt || {};
   const { im, u } = await loadImg(file);
   if (!fromPart) { $('lThumb').src = u; $('lThumb').hidden = false; }
   S.labelCanvas = toCanvas(im, 2400);
   const crop = labelCrop(S.labelCanvas);
   st('lSt', fromPart ? 'Suche Etikett im Teil-Foto …' : 'Lese Barcode …'); $('lSt').classList.add('busy');
   const msgs = [];
-  let ean = await decodeEAN(im).catch(() => null);
-  if (!ean && crop) ean = await decodeEAN(crop).catch(() => null);
-  if (ean) { setEan(ean, true); msgs.push('Barcode gescannt'); }
+  // Mit Scan-Balken: nur der Balken zählt (keine anderen Codes auf dem Bild)
+  let ean = opt.ean || null;
+  if (!ean && opt.band) ean = await decodeEAN(opt.band).catch(() => null);
+  if (!ean && !opt.band) { ean = await decodeEAN(im).catch(() => null); if (!ean && crop) ean = await decodeEAN(crop).catch(() => null); }
+  if (!ean && opt.band) { try { const w = await ocrWorker(); ean = eanFromText((await w.recognize(opt.band)).data.text || ''); if (ean) msgs.push('EAN aus den Ziffern im Balken gelesen'); } catch (e) {} }
+  if (ean) { setEan(ean, true); if (!msgs.length) msgs.push('Barcode gescannt'); }
   if (!fromPart) {
     st('lSt', (msgs.length ? msgs.join(' · ') + ' · ' : '') + 'Lese Text vom Etikett … (beim ersten Mal etwas länger)'); $('lSt').classList.add('busy');
     try {
       const r = await readArtNr(S.labelCanvas, ean, crop);
       if (r.nr) { setArt(r.nr, true); msgs.push('Artikelnummer gelesen'); }
-      if (!ean && r.ean) { setEan(r.ean, true); msgs.push('EAN aus den Ziffern gelesen'); }
+      if (!ean && r.ean && !opt.band) { setEan(r.ean, true); msgs.push('EAN aus den Ziffern gelesen'); }
     } catch (e) { msgs.push('Texterkennung nicht verfügbar'); }
   }
   $('lSt').classList.remove('busy');
@@ -190,6 +194,85 @@ async function readLabel(file, fromPart) {
   ready();
 }
 $('fLabel').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) readLabel(f).catch(err => { $('lSt').classList.remove('busy'); st('lSt', 'Fehler: ' + err.message, 'bad'); }); });
+
+// ---------- Eigene Kamera: Scan-Balken fürs Etikett, Licht beim Teil-Foto ----------
+const CAM = { stream: null, track: null, mode: null, torch: false, scanT: 0, busy: false };
+function camCover() { // Abbildung Bildschirm -> Videopixel (object-fit: cover)
+  const v = $('camV'), W = v.clientWidth, H = v.clientHeight, vw = v.videoWidth, vh = v.videoHeight, s = Math.max(W / vw, H / vh);
+  return { s, ox: (W - vw * s) / 2, oy: (H - vh * s) / 2 };
+}
+function bandCanvas(maxW) { // nur der Bereich im Scan-Balken
+  const v = $('camV'), b = $('camBand').getBoundingClientRect(), vr = v.getBoundingClientRect(), c = camCover();
+  const x = Math.max(0, (b.left - vr.left - c.ox) / c.s), y = Math.max(0, (b.top - vr.top - c.oy) / c.s);
+  const w = Math.min(v.videoWidth - x, b.width / c.s), h = Math.min(v.videoHeight - y, b.height / c.s);
+  const k = Math.min(1, (maxW || 1600) / w), out = document.createElement('canvas');
+  out.width = Math.round(w * k); out.height = Math.round(h * k);
+  out.getContext('2d').drawImage(v, x, y, w, h, 0, 0, out.width, out.height); return out;
+}
+function frameCanvas() { const v = $('camV'), c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight; c.getContext('2d').drawImage(v, 0, 0); return c; }
+async function setTorch(on) {
+  if (!CAM.track) return false;
+  try { await CAM.track.applyConstraints({ advanced: [{ torch: !!on }] }); CAM.torch = !!on; }
+  catch (e) { CAM.torch = false; if (on) $('camMsg').textContent = 'Licht lässt sich auf diesem Handy hier nicht einschalten.'; }
+  $('camTorch').setAttribute('aria-pressed', CAM.torch); $('camTorch').textContent = CAM.torch ? 'Licht an' : 'Licht aus';
+  return CAM.torch;
+}
+function closeCam() {
+  clearTimeout(CAM.scanT); CAM.scanT = 0;
+  if (CAM.stream) CAM.stream.getTracks().forEach(t => t.stop());
+  CAM.stream = CAM.track = null; CAM.mode = null; CAM.busy = false; $('camV').srcObject = null; $('cam').hidden = true;
+  document.body.style.overflow = '';
+}
+async function openCam(mode) {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { $(mode === 'label' ? 'fLabel' : 'fPart').click(); return; }
+  CAM.mode = mode; $('cam').hidden = false; document.body.style.overflow = 'hidden';
+  $('camTitle').textContent = mode === 'label' ? 'Barcode in den Balken halten' : 'Messblatt mit Teil fotografieren';
+  $('camBand').hidden = mode !== 'label'; $('camBand').classList.remove('ok'); $('camFrame').hidden = mode !== 'part';
+  $('camMsg').textContent = mode === 'label' ? 'Wird automatisch erkannt – oder Auslöser drücken.' : 'Alle 4 Ecken-Marker ins Bild, dann auslösen.';
+  try {
+    CAM.stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: mode === 'part' ? 4096 : 1920 }, height: { ideal: mode === 'part' ? 3072 : 1080 } } });
+  } catch (e) {
+    closeCam(); toast('Kamera nicht verfügbar – bitte Zugriff erlauben oder „Foto wählen“ nutzen.'); return;
+  }
+  CAM.track = CAM.stream.getVideoTracks()[0];
+  const v = $('camV'); v.srcObject = CAM.stream; await v.play().catch(() => {});
+  await new Promise(r => { if (v.videoWidth) r(); else v.onloadedmetadata = () => r(); });
+  if (mode === 'part') await setTorch(true); else await setTorch(false);
+  if (mode === 'label') scanLoop();
+}
+// Live: nur im Balken nach EAN suchen
+async function scanLoop() {
+  if (CAM.mode !== 'label' || CAM.busy) return;
+  try {
+    const c = bandCanvas(1200), ean = await decodeEAN(c);
+    if (ean && CAM.mode === 'label') { $('camBand').classList.add('ok'); if (navigator.vibrate) navigator.vibrate(60); await takeLabel(ean); return; }
+  } catch (e) {}
+  if (CAM.mode === 'label') CAM.scanT = setTimeout(scanLoop, 220);
+}
+async function takeLabel(ean) {
+  if (CAM.busy) return; CAM.busy = true; clearTimeout(CAM.scanT);
+  const band = bandCanvas(1800), full = frameCanvas();
+  closeCam();
+  const blob = await blobOf(full, 'image/jpeg', 0.92);
+  readLabel(blob, false, { ean, band }).catch(err => { $('lSt').classList.remove('busy'); st('lSt', 'Fehler: ' + err.message, 'bad'); });
+}
+async function takePart() {
+  if (CAM.busy) return; CAM.busy = true;
+  let blob = null;
+  if ('ImageCapture' in window) { // Android: volle Fotoauflösung, Blitz
+    try { blob = await new ImageCapture(CAM.track).takePhoto({ fillLightMode: CAM.torch ? 'flash' : 'off' }); } catch (e) { blob = null; }
+  }
+  if (!blob) blob = await blobOf(frameCanvas(), 'image/jpeg', 0.92);
+  closeCam();
+  readPart(blob).catch(err => { $('pSt').classList.remove('busy'); st('pSt', 'Fehler: ' + err.message, 'bad'); });
+}
+$('bCamLabel').onclick = () => openCam('label');
+$('bCamPart').onclick = () => openCam('part');
+$('camX').onclick = closeCam;
+$('camTorch').onclick = () => setTorch(!CAM.torch);
+$('camShot').onclick = () => { if (CAM.mode === 'label') takeLabel(null); else if (CAM.mode === 'part') takePart(); };
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && CAM.mode) closeCam(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden && CAM.mode) closeCam(); });
 
 // ---------- Teil-Foto ----------
 const LP = 4;
