@@ -464,7 +464,7 @@ async function signUrls(paths) {
 }
 async function loadList() {
   if (!sb || !me) return;
-  const { data, error } = await sb.from(CFG.table).select('*').order('created_at', { ascending: false }).limit(2000);
+  const { data, error } = await sb.from(CFG.table).select('*').order('created_at', { ascending: true }).limit(2000);
   if (error) { $('tb').textContent = ''; const tr = $('tb').insertRow(), td = tr.insertCell(); td.colSpan = 9; td.className = 'empty'; td.textContent = 'Liste nicht ladbar: ' + error.message; return; }
   items = data || [];
   if (items.length && !('created_by_name' in items[0])) auditOk = false;
