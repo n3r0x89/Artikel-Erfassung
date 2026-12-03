@@ -393,9 +393,7 @@ $('pvOk').onclick = async () => {
       if (up.error) throw up.error;
       Object.assign(row, { img: path, wmm: pending.fin.wmm, hmm: pending.fin.hmm });
     }
-    let res;
-    if (S.edit) res = await sb.from(CFG.table).update(row).eq('id', S.edit.id);
-    else res = await sb.from(CFG.table).insert({ ...row, created_by_email: me.email });
+    const res = S.edit ? await dbSave(stamp(row), S.edit.id) : await dbSave({ ...row, created_by_email: me.email, created_by_name: myName || null });
     if (res.error) { if (path) await sb.storage.from(CFG.bucket).remove([path]); throw res.error; }
     if (S.edit && path && S.edit.img) sb.storage.from(CFG.bucket).remove([S.edit.img]).catch(() => {});
     toast((S.edit ? 'Gespeichert ✓ (' : 'In der Liste ✓ (') + (pending.artnr || pending.ean || '') + ')');
@@ -449,6 +447,8 @@ async function loadList() {
   const { data, error } = await sb.from(CFG.table).select('*').order('created_at', { ascending: false }).limit(2000);
   if (error) { $('tb').textContent = ''; const tr = $('tb').insertRow(), td = tr.insertCell(); td.colSpan = 9; td.className = 'empty'; td.textContent = 'Liste nicht ladbar: ' + error.message; return; }
   items = data || [];
+  if (items.length && !('created_by_name' in items[0])) auditOk = false;
+  $('nMissing').hidden = auditOk;
   const fr = await sb.from('ordner').select('*').order('name');
   foldersOk = !fr.error; folders = fr.data || [];
   if (curF !== 'all' && curF !== 'none' && !folders.some(f => f.id === curF)) setFolder('all');
@@ -564,6 +564,25 @@ function renderPages(list, cols) {
   return P;
 }
 
+// ---------- Name (wer hat was gemacht) ----------
+let myName = '', auditOk = true;
+function setName(n) {
+  myName = n || ''; ls.set('myName', myName);
+  $('hName').textContent = myName ? '(' + myName + ')' : ''; $('hName').hidden = !myName;
+}
+const AUDIT = ['created_by_name', 'updated_at', 'updated_by_name'];
+const stamp = upd => Object.assign(upd, { updated_at: new Date().toISOString(), updated_by_name: myName || null });
+// Schreibt in die Tabelle; fehlen die Namens-Spalten noch, wird ohne sie gespeichert.
+async function dbSave(row, id) {
+  const go = r => id ? sb.from(CFG.table).update(r).eq('id', id) : sb.from(CFG.table).insert(r);
+  let res = await go(row);
+  if (res.error && AUDIT.some(k => String(res.error.message).includes(k))) {
+    auditOk = false; const r2 = { ...row }; AUDIT.forEach(k => delete r2[k]); res = await go(r2);
+    if (!res.error) toast('Gespeichert – der Name wird erst nach dem Supabase-Update mitgespeichert.');
+  }
+  return res;
+}
+
 // ---------- Spalten-Auswahl ----------
 const COLS = [
   { k: 'img', h: 'Bild (maßstäblich)', type: 'img' },
@@ -573,7 +592,8 @@ const COLS = [
   { k: 'extra', h: 'Eigenes Feld', type: 'text', w: 22 },
   { k: 'size', h: 'Maße B × H', type: 'text', w: 16 },
   { k: 'date', h: 'Erfasst am', type: 'text', w: 17 },
-  { k: 'by', h: 'Erfasst von', type: 'text', w: 26 }
+  { k: 'by', h: 'Erfasst von', type: 'text', w: 20 },
+  { k: 'mod', h: 'Zuletzt geändert', type: 'text', w: 24 }
 ];
 const DEF_SET = { on: { img: true, bar: true, art: true, date: true }, extraLabel: '' };
 let SET = null;
@@ -594,7 +614,7 @@ function openSettings(first) {
     l.append(i, ' ' + (c.k === 'extra' ? 'Eigenes Feld (selbst beschriftet)' : c.h.replace(' (maßstäblich)', ' (maßstabsgetreu)')));
     box.append(l);
   }
-  $('setExtra').value = cur.extraLabel || '';
+  $('setExtra').value = cur.extraLabel || ''; $('setName').value = myName;
   const upd = () => { $('setExtraWrap').hidden = !box.querySelector('[data-k=extra]').checked; };
   box.querySelector('[data-k=extra]').onchange = upd; upd();
   $('setCancel').hidden = !!first; st('setSt', '');
@@ -602,10 +622,13 @@ function openSettings(first) {
 }
 $('setOk').onclick = () => {
   const on = {}; $('setList').querySelectorAll('input').forEach(i => { if (i.checked) on[i.dataset.k] = true; });
+  const nm = $('setName').value.trim().replace(/\s+/g, ' ').slice(0, 40);
+  if (!nm) { $('setName').focus(); return st('setSt', 'Bitte deinen Namen eintragen.', 'bad'); }
   if (!Object.keys(on).length) return st('setSt', 'Mindestens eine Spalte auswählen.', 'bad');
   const lbl = $('setExtra').value.trim();
   if (on.extra && !lbl) return st('setSt', 'Bitte einen Namen für das eigene Feld eingeben.', 'bad');
   SET = { on, extraLabel: lbl }; ls.set('listSettings', JSON.stringify(SET));
+  if (nm !== myName) { setName(nm); if (sb && me) sb.auth.updateUser({ data: { name: nm } }).catch(() => {}); }
   $('setm').classList.remove('on'); applySettings(); toast('Einstellungen gespeichert');
 };
 $('setCancel').onclick = () => $('setm').classList.remove('on');
@@ -619,7 +642,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('menu')
 $('bSet').onclick = () => { menu(false); openSettings(false); };
 const sizeTxt = it => fmt(it.wmm) + ' × ' + fmt(it.hmm) + ' mm';
 function textOf(k, it) {
-  return k === 'art' ? it.artnr || '' : k === 'ean' ? it.ean || '' : k === 'extra' ? it.extra || '' : k === 'size' ? sizeTxt(it) : k === 'date' ? dt(it.created_at) : k === 'by' ? it.created_by_email || '' : '';
+  return k === 'art' ? it.artnr || '' : k === 'ean' ? it.ean || '' : k === 'extra' ? it.extra || '' : k === 'size' ? sizeTxt(it) : k === 'date' ? dt(it.created_at) : k === 'by' ? it.created_by_name || it.created_by_email || '' : k === 'mod' ? (it.updated_at ? (it.updated_by_name || '?') + ', ' + dt(it.updated_at) : '') : '';
 }
 async function render() {
   renderFolders();
@@ -658,6 +681,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) load
 // ---------- Bearbeiten ----------
 function openEdit(it) {
   editing = it; $('mImg').src = urls[it.img] || ''; $('mArt').value = it.artnr || ''; $('mEan').value = it.ean || ''; $('mExtra').value = it.extra || ''; $('mF').value = it.ordner_id || ''; st('mSt', '');
+  $('mWho').textContent = 'Erfasst von ' + (it.created_by_name || it.created_by_email || '?') + ' am ' + dt(it.created_at) + (it.updated_at ? ' · zuletzt geändert von ' + (it.updated_by_name || '?') + ' am ' + dt(it.updated_at) : '');
   $('mDel').textContent = 'Löschen'; $('mDel').dataset.c = ''; $('mod').classList.add('on');
 }
 $('mRedo').onclick = () => {
@@ -678,7 +702,7 @@ $('mSave').onclick = async () => {
   const upd = { ean: ean || null, artnr: art.slice(0, 80) || null };
   if ((SET || DEF_SET).on.extra) upd.extra = $('mExtra').value.trim().slice(0, 200) || null;
   if (foldersOk && folders.length) upd.ordner_id = $('mF').value || null;
-  const { error } = await sb.from(CFG.table).update(upd).eq('id', editing.id);
+  const { error } = await dbSave(stamp(upd), editing.id);
   if (error) return st('mSt', 'Speichern fehlgeschlagen: ' + error.message, 'bad');
   toast('Gespeichert'); closeEdit(); loadList();
 };
@@ -752,7 +776,8 @@ function showApp(user) {
   me = user;
   $('login').hidden = !!user; $('tabs').hidden = !user; $('bMenu').hidden = !user; menu(false);
   applySettings();
-  if (user && !SET) setTimeout(() => openSettings(true), 300);
+  if (user) setName((user.user_metadata && user.user_metadata.name) || ls.get('myName') || ''); else setName('');
+  if (user && (!SET || !myName)) setTimeout(() => openSettings(true), 300);
   $('sub').textContent = 'Bitte anmelden'; $('sub').hidden = !!user;
   $('who').textContent = user ? 'Angemeldet als ' + user.email : '';
   if (user) { tab(location.hash === '#liste' ? 'list' : 'cap'); loadList(); }

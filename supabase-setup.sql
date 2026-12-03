@@ -39,6 +39,11 @@ create policy "fotos lesen"     on storage.objects for select to authenticated u
 create policy "fotos hochladen" on storage.objects for insert to authenticated with check (bucket_id = 'fotos');
 create policy "fotos loeschen"  on storage.objects for delete to authenticated using (bucket_id = 'fotos');
 
+-- Namen: wer hat was erfasst / geändert
+alter table public.artikel add column if not exists created_by_name text;
+alter table public.artikel add column if not exists updated_at timestamptz;
+alter table public.artikel add column if not exists updated_by_name text;
+
 -- Ordner für die Liste
 create table if not exists public.ordner (
   id uuid primary key default gen_random_uuid(),

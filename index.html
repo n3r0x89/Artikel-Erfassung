@@ -21,6 +21,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-u
 h1,h2{font-family:"Space Grotesk",Inter,sans-serif;font-weight:600;margin:0;line-height:1.1}
 .strip{background:var(--co);color:#fff;padding:8px max(4vw,14px) 0;position:sticky;top:0;z-index:5}
 .strip{position:sticky}.strip h1{font-size:22px}
+.strip h1 .who1{font:500 16px Inter,sans-serif;opacity:.85;margin-left:6px;white-space:nowrap}
 .top{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .mnu{position:relative;flex:none}
 .burger{display:grid;place-items:center;width:44px;height:44px;margin-right:-8px;background:transparent;border:0;border-radius:8px;color:#fff;cursor:pointer}
@@ -104,7 +105,7 @@ select{width:100%;font:16px Inter,sans-serif;padding:10px 12px;border-radius:8px
 <body>
 <div class="strip">
   <div class="top">
-    <h1>Artikel-Erfassung</h1>
+    <h1>Artikel-Erfassung<span class="who1" id="hName" hidden></span></h1>
     <div class="mnu">
       <button id="bMenu" class="burger" aria-label="Menü" aria-haspopup="true" aria-expanded="false" aria-controls="menu" hidden>
         <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
@@ -197,6 +198,7 @@ select{width:100%;font:16px Inter,sans-serif;padding:10px 12px;border-radius:8px
   <div class="fbar" id="fbar" role="toolbar" aria-label="Ordner"></div>
   <div class="factions" id="factions" hidden><span id="fName"></span><button class="mini" id="bFRen" style="margin:0">Umbenennen</button><button class="mini" id="bFDel" style="margin:0;color:var(--bad)">Ordner löschen</button></div>
   <p class="st warn" id="fMissing" hidden>Für Ordner fehlt noch eine Tabelle in Supabase – bitte einmal den Inhalt von <b>supabase-update-ordner.sql</b> im SQL Editor ausführen.</p>
+  <p class="st warn" id="nMissing" hidden>Damit gespeichert wird, wer was erfasst oder geändert hat, fehlen noch Spalten in Supabase – bitte einmal <b>supabase-update-namen.sql</b> im SQL Editor ausführen.</p>
   <div class="toolbar">
     <div><label for="iQ">Suchen</label><input type="search" id="iQ" placeholder="Artikelnummer oder EAN"></div>
     <button class="btn" id="bXl" disabled>Excel herunterladen</button>
@@ -212,7 +214,10 @@ select{width:100%;font:16px Inter,sans-serif;padding:10px 12px;border-radius:8px
 </main>
 
 <div class="modal" id="setm"><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="setTitle">
-  <h2 id="setTitle" style="font-size:20px;margin-bottom:6px">Was soll in der Liste stehen?</h2>
+  <h2 id="setTitle" style="font-size:20px;margin-bottom:10px">Einstellungen</h2>
+  <label for="setName">Dein Name (Pflicht)</label><input type="text" id="setName" maxlength="40" autocomplete="name" placeholder="z. B. Max Müller">
+  <p class="hint">Steht oben im Titel und bei jedem Artikel, den du erfasst oder änderst.</p>
+  <h2 style="font-size:17px;margin:16px 0 6px">Was soll in der Liste stehen?</h2>
   <p class="hint" style="margin-bottom:10px">Gilt für die Vorschau und die Excel-Datei. Später jederzeit unter „Einstellungen“ änderbar.</p>
   <div id="setList" class="setlist"></div>
   <div id="setExtraWrap" style="margin-top:10px"><label for="setExtra">Name für das eigene Feld</label><input type="text" id="setExtra" maxlength="40" placeholder="z. B. Lagerort, Bemerkung, Lieferant"></div>
@@ -245,6 +250,7 @@ select{width:100%;font:16px Inter,sans-serif;padding:10px 12px;border-radius:8px
     <div id="mFWrap" hidden><label for="mF">Ordner</label><select id="mF"></select></div>
     <div id="mExtraWrap" hidden><label for="mExtra" id="mExtraL">Eigenes Feld</label><input type="text" id="mExtra"></div>
   </div>
+  <p class="hint" id="mWho"></p>
   <div class="st" id="mSt"></div>
   <div class="row" style="margin-top:12px">
     <button class="btn" id="mSave">Speichern</button>
@@ -264,9 +270,9 @@ select{width:100%;font:16px Inter,sans-serif;padding:10px 12px;border-radius:8px
 <div class="toast" id="toast"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"></script>
-<script src="config.js?v=8"></script>
-<script src="vision.js?v=8"></script>
-<script src="xlsx.js?v=8"></script>
-<script src="app.js?v=8"></script>
+<script src="config.js?v=9"></script>
+<script src="vision.js?v=9"></script>
+<script src="xlsx.js?v=9"></script>
+<script src="app.js?v=9"></script>
 </body>
 </html>
