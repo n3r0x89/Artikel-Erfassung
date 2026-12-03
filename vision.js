@@ -241,33 +241,47 @@ const V = (() => {
     const cd = (Math.max(a, c, d) - Math.min(a, c, d)) / Math.max(0.05, mean);
     return lr < T.dark || lr > T.bright || cd > T.chroma;
   }
-  const TH = { deep: 0.4, bright: 1.22, chroma: 0.14, tex: 0.035 };
+  const TH = { deep: 0.32, bright: 1.22, chroma: 0.14, tex: 0.035 };
 
-  // img mit p px/mm -> {mask (Uint8 0/1, gleiche Größe), box in mm} oder null
-  function segment(img, p, T) {
-    T = Object.assign({}, TH, T || {});
+  // Komponenten behalten: größte + alle ab frac * größte
+  function keepBig(m, w, h, p, frac) {
+    const { lab, comps } = components(m, w, h, Math.round(4 * p * p));
+    const out = new Uint8Array(w * h);
+    if (!comps.length) return { out, comps: [] };
+    const big = Math.max(...comps.map(c => c.a)), keep = new Set();
+    for (const c of comps) if (c.a >= big * frac) keep.add(c.id);
+    for (let i = 0; i < w * h; i++) if (keep.has(lab[i])) out[i] = 1;
+    return { out, comps: comps.filter(c => keep.has(c.id)) };
+  }
+
+  // img mit p px/mm -> {mask, w, h, p, box (mm), bgMM(u,v,c)} oder null.
+  // opt.bg(xPx, yPx, c): fertige Hintergrundschätzung (z. B. aus der groben Stufe)
+  function segment(img, p, T, opt) {
+    T = Object.assign({}, TH, T || {}); opt = opt || {};
     const { w, h, data } = img, W = Math.max(4, Math.round(w / p)), H = Math.max(4, Math.round(h / p));
-    // 1 px/mm Mittelwertbild
-    const ch = [new Float32Array(W * H), new Float32Array(W * H), new Float32Array(W * H)], cnt = new Float32Array(W * H);
-    for (let y = 0; y < h; y++) { const Y = Math.min(H - 1, (y / p) | 0);
-      for (let x = 0; x < w; x++) { const X = Math.min(W - 1, (x / p) | 0), i = Y * W + X, o = (y * w + x) * 4;
-        ch[0][i] += data[o]; ch[1][i] += data[o + 1]; ch[2][i] += data[o + 2]; cnt[i]++; } }
-    for (let i = 0; i < W * H; i++) for (let c = 0; c < 3; c++) ch[c][i] /= Math.max(1, cnt[i]);
-    // Hintergrund iterativ per normierter Faltung (nur Papierpixel zählen)
-    let wt = new Float32Array(W * H).fill(1), bg = null;
-    const R = 10;
-    for (let it = 0; it < 4; it++) {
-      const den = boxBlur(wt, W, H, R);
-      bg = ch.map(a => { const num = new Float32Array(W * H); for (let i = 0; i < W * H; i++) num[i] = a[i] * wt[i]; const n = boxBlur(num, W, H, R); for (let i = 0; i < W * H; i++) n[i] = den[i] > 1e-3 ? n[i] / den[i] : 200; return n; });
-      const ob = new Uint8Array(W * H);
-      for (let i = 0; i < W * H; i++) ob[i] = isObj(ch[0][i], ch[1][i], ch[2][i], bg[0][i], bg[1][i], bg[2][i], { dark: 0.8, bright: 1.12, chroma: 0.08 }) ? 1 : 0;
-      const ex = morph(ob, W, H, 3, true);
-      for (let i = 0; i < W * H; i++) wt[i] = ex[i] ? 0 : 1;
+    let bg = null, bgAt = opt.bg;
+    if (!bgAt) {
+      // 1 px/mm Mittelwertbild, Hintergrund iterativ per normierter Faltung (nur Papierpixel)
+      const ch = [new Float32Array(W * H), new Float32Array(W * H), new Float32Array(W * H)], cnt = new Float32Array(W * H);
+      for (let y = 0; y < h; y++) { const Y = Math.min(H - 1, (y / p) | 0);
+        for (let x = 0; x < w; x++) { const X = Math.min(W - 1, (x / p) | 0), i = Y * W + X, o = (y * w + x) * 4;
+          ch[0][i] += data[o]; ch[1][i] += data[o + 1]; ch[2][i] += data[o + 2]; cnt[i]++; } }
+      for (let i = 0; i < W * H; i++) for (let c = 0; c < 3; c++) ch[c][i] /= Math.max(1, cnt[i]);
+      let wt = new Float32Array(W * H).fill(1);
+      const R = 10;
+      for (let it = 0; it < 4; it++) {
+        const den = boxBlur(wt, W, H, R);
+        bg = ch.map(a => { const num = new Float32Array(W * H); for (let i = 0; i < W * H; i++) num[i] = a[i] * wt[i]; const n = boxBlur(num, W, H, R); for (let i = 0; i < W * H; i++) n[i] = den[i] > 1e-3 ? n[i] / den[i] : 200; return n; });
+        const ob = new Uint8Array(W * H);
+        for (let i = 0; i < W * H; i++) ob[i] = isObj(ch[0][i], ch[1][i], ch[2][i], bg[0][i], bg[1][i], bg[2][i], { dark: 0.8, bright: 1.12, chroma: 0.08 }) ? 1 : 0;
+        const ex = morph(ob, W, H, 3, true);
+        for (let i = 0; i < W * H; i++) wt[i] = ex[i] ? 0 : 1;
+      }
+      bgAt = (x, y, c) => { let X = x / p - 0.5, Y = y / p - 0.5; X = Math.max(0, Math.min(W - 1.001, X)); Y = Math.max(0, Math.min(H - 1.001, Y));
+        const xi = X | 0, yi = Y | 0, fx = X - xi, fy = Y - yi, a = bg[c], i = yi * W + xi;
+        return (a[i] * (1 - fx) + a[i + 1] * fx) * (1 - fy) + (a[i + W] * (1 - fx) + a[i + W + 1] * fx) * fy; };
     }
-    // Hintergrund für jedes Pixel bilinear
-    const bgAt = (x, y, c) => { let X = x / p - 0.5, Y = y / p - 0.5; X = Math.max(0, Math.min(W - 1.001, X)); Y = Math.max(0, Math.min(H - 1.001, Y));
-      const xi = X | 0, yi = Y | 0, fx = X - xi, fy = Y - yi, a = bg[c], i = yi * W + xi;
-      return (a[i] * (1 - fx) + a[i + 1] * fx) * (1 - fy) + (a[i + W] * (1 - fx) + a[i + W + 1] * fx) * fy; };
+    const bgMM = (u, v, c) => bgAt(u * p, v * p, c);
     const m = new Uint8Array(w * h), L = new Float32Array(w * h), CD = new Float32Array(w * h);
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
       const o = (y * w + x) * 4, R0 = bgAt(x, y, 0), G0 = bgAt(x, y, 1), B0 = bgAt(x, y, 2), i = y * w + x;
@@ -283,31 +297,52 @@ const V = (() => {
       const l = L[i];
       m[i] = (CD[i] > T.chroma || l > T.bright || l < T.deep || (l < 0.9 && tex[i] > T.tex)) ? 1 : 0;
     }
-    let mm = morph(m, w, h, 1, false); mm = morph(mm, w, h, 1, true);          // Öffnen: Rasterlinien/Rauschen weg
+    const r1 = Math.max(1, Math.round(p * 0.2));
+    let mm = morph(morph(m, w, h, r1, false), w, h, r1, true);                   // Öffnen: Rasterlinien/Rauschen weg
     const rc = Math.max(1, Math.round(p * 0.75));
-    mm = morph(morph(mm, w, h, rc, true), w, h, rc, false);                      // Schließen
+    mm = morph(morph(mm, w, h, rc, true), w, h, rc, false);                       // Schließen: Lücken in Kanten zu
     mm = fillHoles(mm, w, h);
-    const { lab, comps } = components(mm, w, h, Math.round(6 * p * p));
-    if (!comps.length) return null;
-    const big = Math.max(...comps.map(c => c.a)), keep = new Set();
-    for (const c of comps) if (c.a >= big * 0.03) keep.add(c.id);
+    mm = keepBig(mm, w, h, p, 0.03).out;
+    const ro = Math.max(1, Math.round(p * 0.6));
+    mm = morph(morph(mm, w, h, ro, false), w, h, ro, true);                       // Öffnen: dünne Schatten-Anhängsel ab
+    const kb = keepBig(mm, w, h, p, opt.keepFrac || 0.12);
+    mm = fillHoles(kb.out, w, h);
+    if (!kb.comps.length) return null;
     let x0 = w, x1 = 0, y0 = h, y1 = 0;
-    const out = new Uint8Array(w * h);
-    for (const c of comps) if (keep.has(c.id)) { x0 = Math.min(x0, c.x0); x1 = Math.max(x1, c.x1); y0 = Math.min(y0, c.y0); y1 = Math.max(y1, c.y1); }
-    for (let i = 0; i < w * h; i++) if (keep.has(lab[i])) out[i] = 1;
-    return { mask: out, w, h, p, box: { u0: x0 / p, u1: (x1 + 1) / p, v0: y0 / p, v1: (y1 + 1) / p } };
+    for (const c of kb.comps) { x0 = Math.min(x0, c.x0); x1 = Math.max(x1, c.x1); y0 = Math.min(y0, c.y0); y1 = Math.max(y1, c.y1); }
+    return { mask: mm, w, h, p, box: { u0: x0 / p, u1: (x1 + 1) / p, v0: y0 / p, v1: (y1 + 1) / p }, bgMM };
   }
   function findObject(img, p) { const s = segment(img, p); return s ? s.box : null; }
 
-  // Maske (aus segment) als weiche Alpha-Werte für einen Ausschnitt in mm abtasten
+  // Stück der Maske entfernen (Antippen): Komponente am Punkt (mm) löschen
+  function removeAt(seg, u, v) {
+    const { mask, w, h, p } = seg, x = Math.round(u * p), y = Math.round(v * p);
+    let best = -1, bd = 1e9; const R = Math.round(3 * p);
+    for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
+      const X = x + dx, Y = y + dy; if (X < 0 || Y < 0 || X >= w || Y >= h) continue;
+      if (mask[Y * w + X] && dx * dx + dy * dy < bd) { bd = dx * dx + dy * dy; best = Y * w + X; }
+    }
+    if (best < 0) return false;
+    const st = [best]; mask[best] = 0;
+    while (st.length) { const i = st.pop(), X = i % w, Y = (i - X) / w;
+      for (const j of [X > 0 ? i - 1 : -1, X < w - 1 ? i + 1 : -1, Y > 0 ? i - w : -1, Y < h - 1 ? i + w : -1]) if (j >= 0 && mask[j]) { mask[j] = 0; st.push(j); } }
+    return true;
+  }
+  function maskBox(seg) {
+    const { mask, w, h, p } = seg; let x0 = w, x1 = -1, y0 = h, y1 = -1;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (mask[y * w + x]) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    return x1 < 0 ? null : { u0: x0 / p, u1: (x1 + 1) / p, v0: y0 / p, v1: (y1 + 1) / p };
+  }
+
+  // Maske als weiche, geglättete Alpha-Werte (mm-Koordinaten relativ zum Segmentierungsbild)
   function maskSampler(seg) {
     const { mask, w, h, p } = seg, f = new Float32Array(w * h);
     for (let i = 0; i < w * h; i++) f[i] = mask[i];
-    const s = boxBlur(f, w, h, 1);
+    const s = boxBlur(f, w, h, Math.max(1, Math.round(p * 0.25)));
     return (u, v) => { let X = u * p - 0.5, Y = v * p - 0.5; if (X < 0 || Y < 0 || X > w - 1.001 || Y > h - 1.001) return 0;
       const xi = X | 0, yi = Y | 0, fx = X - xi, fy = Y - yi, i = yi * w + xi;
       const a = (s[i] * (1 - fx) + s[i + 1] * fx) * (1 - fy) + (s[i + w] * (1 - fx) + s[i + w + 1] * fx) * fy;
-      return Math.max(0, Math.min(1, (a - 0.25) / 0.5)); };
+      return Math.max(0, Math.min(1, (a - 0.38) / 0.24)); };
   }
   // Hintergrund weiß machen: img ist Ausschnitt r (mm, relativ zum Segmentierungsbild) mit q px/mm
   function whiten(img, r, q, sampler) {
@@ -319,6 +354,6 @@ const V = (() => {
     return img;
   }
 
-  return { detectMarkers, homography, apply, frame, warp, findObject, segment, maskSampler, whiten, SHORT, LONG };
+  return { detectMarkers, homography, apply, frame, warp, findObject, segment, removeAt, maskBox, maskSampler, whiten, SHORT, LONG };
 })();
 if (typeof module !== 'undefined') module.exports = V;

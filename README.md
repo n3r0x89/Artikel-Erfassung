@@ -1,6 +1,6 @@
 # Artikel-Erfassung
 
-Handy-Web-App: Artikel mit Etikett fotografieren, Teil auf dem Messblatt maßgetreu fotografieren, freigeben – alle Kollegen sehen dieselbe Liste und können sie als Excel herunterladen (Bild links in Originalgröße, Barcode rechts).
+Handy-Web-App: Artikel mit Etikett fotografieren, Teil auf dem Messblatt maßgetreu fotografieren, freigeben – alle Kollegen sehen dieselbe Liste und können sie als Excel herunterladen (Bild links in Originalgröße, Barcode, Artikelnummer, Datum – Hochformat).
 
 **App:** https://n3r0x89.github.io/Artikel-Erfassung/
 

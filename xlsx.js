@@ -98,7 +98,7 @@ const X = (() => {
       if (r.img) anchor(0, i + 1, r.img);
       if (r.bar) anchor(1, i + 1, r.bar);
     });
-    sheet += '</sheetData><pageMargins left="0.4" right="0.4" top="0.5" bottom="0.5" header="0.3" footer="0.3"/><pageSetup paperSize="9" scale="100" orientation="landscape"/>';
+    sheet += '</sheetData><pageMargins left="0.4" right="0.4" top="0.5" bottom="0.5" header="0.3" footer="0.3"/><pageSetup paperSize="9" scale="100" orientation="portrait"/>';
     if (media.length) sheet += '<drawing r:id="rId1"/>';
     sheet += '</worksheet>';
     drawing += '</xdr:wsDr>';

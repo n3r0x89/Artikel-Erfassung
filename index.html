@@ -45,6 +45,7 @@ input[type=text],input[type=password],input[type=search],input[type=number]{widt
 .ed{position:relative;margin-top:12px;touch-action:none;user-select:none;-webkit-user-select:none}
 .ed canvas{display:block;width:100%;height:auto;border-radius:6px;background:#fff}
 .size{font:600 28px "Space Grotesk",sans-serif;margin-top:10px}.size small{font:500 14px Inter,sans-serif;color:var(--mut)}
+.btn[aria-pressed=true]{background:var(--co);color:#fff}
 .chk{display:inline-flex;align-items:center;gap:8px;font-size:15px;font-weight:500;color:var(--ink);min-height:44px;margin:0;cursor:pointer}.chk input{width:22px;height:22px;accent-color:var(--co)}
 .file{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
 details{border:1px solid var(--line);border-radius:10px;padding:12px 14px}summary{font-weight:600;cursor:pointer;min-height:28px}
@@ -120,7 +121,9 @@ table.xl{border-collapse:collapse;font-size:13px;min-width:100%}
       <div class="size" id="size"></div>
       <p class="hint">Rahmen an den Ecken ziehen oder in der Mitte verschieben, falls der Zuschnitt nicht passt.</p>
       <div class="row"><button class="btn sec" id="bAuto">Automatisch zuschneiden</button>
+        <button class="btn sec" id="bErase" aria-pressed="false">Reste entfernen</button>
         <label class="chk"><input type="checkbox" id="cBg"> Hintergrund entfernen (weiß)</label></div>
+      <p class="hint" id="eraseHint" hidden>Auf ein falsch erkanntes Stück (Schatten, Papierrest) tippen – es wird entfernt. Danach wieder „Reste entfernen“ antippen.</p>
       <p class="hint">Blaue Linien = 1-cm-Raster, gezählt ab der Ecke links oben des Zuschnitts.</p>
     </div>
   </div></div>
@@ -148,9 +151,9 @@ table.xl{border-collapse:collapse;font-size:13px;min-width:100%}
   </div>
   <p class="hint" id="xlNote">Vorschau der Excel-Datei. Bilder in der Vorschau verkleinert, in Excel 1:1 (beim Drucken mit 100 %). Zeile antippen zum Bearbeiten.</p>
   <div class="xlw"><table class="xl" id="tbl">
-    <thead><tr><th></th><th>A</th><th>B</th><th>C</th><th>D</th><th>E</th><th>F</th><th>G</th></tr>
-    <tr><th class="rn">1</th><th>Bild (maßstäblich)</th><th>Barcode</th><th>Artikelnummer</th><th>EAN</th><th>Maße B × H</th><th>Erfasst am</th><th>Erfasst von</th></tr></thead>
-    <tbody id="tb"><tr><td colspan="8" class="empty" id="emptyMsg">Liste wird geladen …</td></tr></tbody>
+    <thead><tr><th></th><th>A</th><th>B</th><th>C</th><th>D</th></tr>
+    <tr><th class="rn">1</th><th>Bild (maßstäblich)</th><th>Barcode</th><th>Artikelnummer</th><th>Erfasst am</th></tr></thead>
+    <tbody id="tb"><tr><td colspan="5" class="empty" id="emptyMsg">Liste wird geladen …</td></tr></tbody>
   </table></div>
 </section>
 </main>
@@ -172,9 +175,9 @@ table.xl{border-collapse:collapse;font-size:13px;min-width:100%}
 <div class="toast" id="toast"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"></script>
-<script src="config.js"></script>
-<script src="vision.js"></script>
-<script src="xlsx.js"></script>
-<script src="app.js"></script>
+<script src="config.js?v=2"></script>
+<script src="vision.js?v=2"></script>
+<script src="xlsx.js?v=2"></script>
+<script src="app.js?v=2"></script>
 </body>
 </html>
