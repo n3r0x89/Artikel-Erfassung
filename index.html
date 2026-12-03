@@ -19,10 +19,19 @@
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
 h1,h2{font-family:"Space Grotesk",Inter,sans-serif;font-weight:600;margin:0;line-height:1.1}
-.strip{background:var(--co);color:#fff;padding:14px max(4vw,14px) 0;position:sticky;top:0;z-index:5}
-.strip{position:sticky}.strip h1{font-size:22px}.hbtns{display:flex;gap:6px;margin-top:8px}.out{background:transparent;border:1px solid rgba(255,255,255,.5);color:#fff;border-radius:6px;font:500 13px Inter,sans-serif;padding:6px 10px;min-height:34px;cursor:pointer}
+.strip{background:var(--co);color:#fff;padding:8px max(4vw,14px) 0;position:sticky;top:0;z-index:5}
+.strip{position:sticky}.strip h1{font-size:22px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.mnu{position:relative;flex:none}
+.burger{display:grid;place-items:center;width:44px;height:44px;margin-right:-8px;background:transparent;border:0;border-radius:8px;color:#fff;cursor:pointer}
+.burger:hover,.burger[aria-expanded=true]{background:rgba(255,255,255,.14)}
+.burger:focus-visible,.menu button:focus-visible{outline:3px solid #ffb400;outline-offset:2px}
+.menu{position:absolute;right:-4px;top:calc(100% + 6px);min-width:230px;max-width:calc(100vw - 24px);background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.35);padding:6px;z-index:10}
+.menu .who{font-size:12px;color:var(--mut);padding:8px 10px 10px;border-bottom:1px solid var(--line);margin-bottom:4px;overflow-wrap:anywhere}
+.menu button{display:block;width:100%;text-align:left;background:transparent;border:0;color:var(--ink);font:500 15px Inter,sans-serif;padding:10px;min-height:44px;border-radius:6px;cursor:pointer}
+.menu button:hover{background:var(--zone)}.menu button.dng{color:var(--bad)}
 a.btn{text-decoration:none}.strip .sub{font-size:13px;opacity:.85;margin-top:2px}
-.tabs{display:flex;gap:4px;margin-top:12px}
+.tabs{display:flex;gap:4px;margin-top:4px}
 .tabs button{flex:1;background:transparent;color:#fff;border:0;border-bottom:3px solid transparent;font:600 15px Inter,sans-serif;padding:10px 6px;min-height:44px;cursor:pointer;opacity:.8}
 .tabs button[aria-selected=true]{border-color:#fff;opacity:1}
 main{max-width:860px;margin:0 auto;padding:16px max(4vw,14px) 60px}
@@ -80,9 +89,20 @@ table.xl{border-collapse:collapse;font-size:13px;min-width:100%}
 </head>
 <body>
 <div class="strip">
-  <h1>Artikel-Erfassung</h1>
+  <div class="top">
+    <h1>Artikel-Erfassung</h1>
+    <div class="mnu">
+      <button id="bMenu" class="burger" aria-label="Menü" aria-haspopup="true" aria-expanded="false" aria-controls="menu" hidden>
+        <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+      </button>
+      <div id="menu" class="menu" role="menu" hidden>
+        <div class="who" id="who"></div>
+        <button id="bSet" role="menuitem">Einstellungen</button>
+        <button id="bOut" role="menuitem" class="dng">Abmelden</button>
+      </div>
+    </div>
+  </div>
   <div class="sub" id="sub">Etikett + Teil fotografieren, maßgetreu in die Excel-Liste</div>
-  <div class="hbtns"><button id="bSet" class="out" hidden>Einstellungen</button><button id="bOut" class="out" hidden>Abmelden</button></div>
   <div class="tabs" role="tablist" id="tabs" hidden>
     <button role="tab" id="tCap" aria-selected="true">Erfassen</button>
     <button role="tab" id="tList" aria-selected="false">Liste &amp; Excel <span id="cnt"></span></button>

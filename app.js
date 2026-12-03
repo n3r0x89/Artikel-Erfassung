@@ -493,7 +493,14 @@ $('setOk').onclick = () => {
   $('setm').classList.remove('on'); applySettings(); toast('Einstellungen gespeichert');
 };
 $('setCancel').onclick = () => $('setm').classList.remove('on');
-$('bSet').onclick = () => openSettings(false);
+// ---------- Menü (☰) ----------
+function menu(open) {
+  $('menu').hidden = !open; $('bMenu').setAttribute('aria-expanded', open ? 'true' : 'false');
+}
+$('bMenu').onclick = e => { e.stopPropagation(); menu($('menu').hidden); };
+document.addEventListener('click', e => { if (!$('menu').hidden && !e.target.closest('.mnu')) menu(false); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('menu').hidden) { menu(false); $('bMenu').focus(); } });
+$('bSet').onclick = () => { menu(false); openSettings(false); };
 const sizeTxt = it => fmt(it.wmm) + ' × ' + fmt(it.hmm) + ' mm';
 function textOf(k, it) {
   return k === 'art' ? it.artnr || '' : k === 'ean' ? it.ean || '' : k === 'extra' ? it.extra || '' : k === 'size' ? sizeTxt(it) : k === 'date' ? dt(it.created_at) : k === 'by' ? it.created_by_email || '' : '';
@@ -620,10 +627,11 @@ $('bShare').onclick = async () => {
 // ---------- Anmeldung ----------
 function showApp(user) {
   me = user;
-  $('login').hidden = !!user; $('tabs').hidden = !user; $('bOut').hidden = !user; $('bSet').hidden = !user;
+  $('login').hidden = !!user; $('tabs').hidden = !user; $('bMenu').hidden = !user; menu(false);
   applySettings();
   if (user && !SET) setTimeout(() => openSettings(true), 300);
-  $('sub').textContent = user ? 'Angemeldet als ' + user.email : 'Bitte anmelden';
+  $('sub').textContent = 'Bitte anmelden'; $('sub').hidden = !!user;
+  $('who').textContent = user ? 'Angemeldet als ' + user.email : '';
   if (user) { tab(location.hash === '#liste' ? 'list' : 'cap'); loadList(); }
   else { $('cap').hidden = true; $('list').hidden = true; }
   ready();
@@ -638,7 +646,7 @@ $('fLogin').addEventListener('submit', async e => {
   if (error) return st('loginSt', /invalid/i.test(error.message) ? 'E-Mail oder Passwort falsch.' : 'Anmeldung fehlgeschlagen: ' + error.message, 'bad');
   $('iPw').value = ''; showApp(data.user);
 });
-$('bOut').onclick = async () => { await sb.auth.signOut(); items = []; urls = {}; showApp(null); };
+$('bOut').onclick = async () => { menu(false); await sb.auth.signOut(); items = []; urls = {}; showApp(null); };
 
 (async () => {
   if (!window.supabase || !CFG) { $('login').hidden = false; st('loginSt', 'Verbindung zum Speicher nicht möglich (Internet?).', 'bad'); return; }
