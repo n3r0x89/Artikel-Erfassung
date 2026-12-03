@@ -1,0 +1,29 @@
+# Artikel-Erfassung
+
+Handy-Web-App: Artikel mit Etikett fotografieren, Teil auf dem Messblatt maßgetreu fotografieren, freigeben – alle Kollegen sehen dieselbe Liste und können sie als Excel herunterladen (Bild links in Originalgröße, Barcode rechts).
+
+**App:** https://n3r0x89.github.io/Artikel-Erfassung/
+
+## Ablauf
+1. **Etikett fotografieren** – EAN wird per Barcode-Scanner gelesen, die Artikelnummer per Texterkennung (beides vor dem Freigeben korrigierbar).
+2. **Teil auf das Messblatt legen und fotografieren** – alle 4 Ecken-Marker müssen im Bild sein. Die App entzerrt das Foto, findet das Teil, schneidet es zu und entfernt den Hintergrund.
+3. **Freigeben** – landet in der gemeinsamen Liste.
+4. **Liste & Excel** – Vorschau, Bearbeiten/Löschen, Excel-Download.
+
+Messblatt: `Messblatt A4.pdf` mit 100 % („Tatsächliche Größe“) drucken. Den 100-mm-Kontrollbalken nachmessen; Abweichungen in der App unter „Druck-Korrektur“ eintragen.
+
+## Einrichtung (einmalig)
+1. **Supabase**: Im Dashboard → *SQL Editor* den Inhalt von `supabase-setup.sql` ausführen.
+2. **Registrierung sperren**: *Authentication → Sign In / Providers* → „Allow new users to sign up“ ausschalten.
+3. **Kollegen anlegen**: *Authentication → Users → Add user → Create new user*, E-Mail + Passwort, „Auto Confirm User“ anhaken. Zugangsdaten an die Kollegen geben.
+4. **GitHub Pages**: Repo → *Settings → Pages* → Source „Deploy from a branch“, Branch `main`, Ordner `/ (root)`.
+
+Hinweis: Supabase pausiert kostenlose Projekte nach 1 Woche ohne Nutzung (Warn-Mail vorher, im Dashboard mit einem Klick wieder aktivierbar).
+
+## Dateien
+- `index.html`, `app.js` – Oberfläche und Ablauf
+- `vision.js` – Marker-Erkennung, Entzerrung, Freistellung
+- `xlsx.js` – EAN-Strichcode und Excel-Erzeugung (ohne Bibliotheken)
+- `config.js` – Supabase-Adresse und öffentlicher Schlüssel
+- `supabase-setup.sql` – Datenbank, Foto-Speicher, Zugriffsregeln
+- `Messblatt A4.pdf` / `sheet.py` – Messblatt und Generator

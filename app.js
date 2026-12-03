@@ -1,0 +1,404 @@
+// Artikel-Erfassung – App-Logik (GitHub Pages + Supabase)
+{
+const $ = id => document.getElementById(id);
+const CFG = window.APP_CONFIG;
+const ZXING_URL = 'https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js';
+const TESS_URL = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
+let sb = null, me = null, items = [], editing = null, urls = {};
+const S = { labelCanvas: null, eanAuto: false, artAuto: false, part: null, rect: null };
+
+function toast(t) { const el = $('toast'); el.textContent = t; el.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('on'), 3200); }
+function st(id, txt, cls) { const el = $(id); el.textContent = txt || ''; el.className = 'st' + (cls ? ' ' + cls : ''); }
+const fmt = n => (Math.round(n * 10) / 10).toLocaleString('de-DE');
+const ls = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} } };
+const calK = () => { const v = parseFloat($('iCal').value); return v >= 90 && v <= 110 ? v / 100 : 1; };
+if (ls.get('kalib')) $('iCal').value = ls.get('kalib');
+$('iCal').addEventListener('change', () => { ls.set('kalib', $('iCal').value); if (S.part) toast('Gilt für das nächste Teil-Foto'); });
+function loadScript(src) { return new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => rej(new Error('Laden fehlgeschlagen: ' + src)); document.head.appendChild(s); }); }
+
+// ---------- Tabs ----------
+function tab(which) {
+  $('cap').hidden = which !== 'cap'; $('list').hidden = which !== 'list';
+  $('tCap').setAttribute('aria-selected', which === 'cap'); $('tList').setAttribute('aria-selected', which === 'list');
+  history.replaceState(null, '', '#' + (which === 'list' ? 'liste' : 'erfassen'));
+  if (which === 'list') render();
+  window.scrollTo(0, 0);
+}
+$('tCap').onclick = () => tab('cap'); $('tList').onclick = () => tab('list');
+
+// ---------- Bilder ----------
+function loadImg(file) {
+  return new Promise((res, rej) => { const u = URL.createObjectURL(file), im = new Image(); im.onload = () => res({ im, u }); im.onerror = () => { URL.revokeObjectURL(u); rej(new Error('Bild nicht lesbar')); }; im.src = u; });
+}
+function toCanvas(im, maxSide) {
+  const W = im.naturalWidth || im.width, H = im.naturalHeight || im.height, s = Math.min(1, maxSide / Math.max(W, H));
+  const c = document.createElement('canvas'); c.width = Math.round(W * s); c.height = Math.round(H * s);
+  c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); return c;
+}
+const pix = c => { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height); return { w: c.width, h: c.height, data: d.data }; };
+const blobOf = (c, type, q) => new Promise(r => c.toBlob(r, type, q));
+function bmpCanvas(b) { const c = document.createElement('canvas'); c.width = b.w; c.height = b.h; c.getContext('2d').putImageData(new ImageData(b.data, b.w, b.h), 0, 0); return c; }
+
+// ---------- Barcode ----------
+let zxP = null;
+async function decodeEAN(im) {
+  if ('BarcodeDetector' in window) {
+    try {
+      const f = await BarcodeDetector.getSupportedFormats();
+      if (f.includes('ean_13')) {
+        const det = new BarcodeDetector({ formats: ['ean_13', 'ean_8'] });
+        for (const side of [2000, 1200]) { const r = await det.detect(toCanvas(im, side)); const hit = r.map(x => x.rawValue).find(X.eanValid); if (hit) return hit; }
+      }
+    } catch (e) {}
+  }
+  try {
+    if (!window.ZXing) await (zxP = zxP || loadScript(ZXING_URL));
+    const Z = window.ZXing, hints = new Map();
+    hints.set(Z.DecodeHintType.POSSIBLE_FORMATS, [Z.BarcodeFormat.EAN_13, Z.BarcodeFormat.EAN_8]); hints.set(Z.DecodeHintType.TRY_HARDER, true);
+    const rd = new Z.MultiFormatReader(); rd.setHints(hints);
+    for (const side of [1400, 900, 2000]) {
+      const c = toCanvas(im, side);
+      for (const Bin of [Z.HybridBinarizer, Z.GlobalHistogramBinarizer]) {
+        try { const t = rd.decode(new Z.BinaryBitmap(new Bin(new Z.HTMLCanvasElementLuminanceSource(c))), hints).getText(); if (X.eanValid(t)) return t; } catch (e) {}
+      }
+      await new Promise(r => setTimeout(r, 0));
+    }
+  } catch (e) { zxP = null; }
+  return null;
+}
+
+// ---------- Texterkennung (Artikelnummer) ----------
+let tessP = null, worker = null;
+async function ocrWorker() {
+  if (worker) return worker;
+  if (!window.Tesseract) await (tessP = tessP || loadScript(TESS_URL));
+  worker = await Tesseract.createWorker('deu');
+  return worker;
+}
+// Artikelnummer aus OCR-Text herausziehen
+const KEY = /(art(?:ikel)?[\s.\-]*(?:nr|no|nummer|num)|best(?:ell)?[\s.\-]*(?:nr|nummer)|mat(?:erial)?[\s.\-]*(?:nr|nummer)|item[\s.\-]*(?:no|nr)?|teile[\s.\-]*nr|sach[\s.\-]*nr|ref(?:erenz)?[\s.\-]*(?:nr)?)\.?\s*[:#.]?\s*/i;
+function parseArtNr(text, ean) {
+  const lines = text.split(/\n+/).map(l => l.trim()).filter(Boolean);
+  const clean = v => v.replace(/^[^A-Za-z0-9]+/, '').replace(/[^A-Za-z0-9]+$/, '').split(/\s{2,}/)[0].trim();
+  for (let i = 0; i < lines.length; i++) {
+    const m = lines[i].match(KEY);
+    if (!m) continue;
+    let rest = clean(lines[i].slice(m.index + m[0].length));
+    if (!/\d/.test(rest) && lines[i + 1]) rest = clean(lines[i + 1]);
+    rest = rest.split(' ').slice(0, 3).join(' ');
+    if (/\d/.test(rest) && rest.replace(/\D/g, '') !== ean && rest.length >= 3 && rest.length <= 30) return rest;
+  }
+  return null;
+}
+async function readArtNr(canvas, ean) {
+  const w = await ocrWorker();
+  const { data } = await w.recognize(canvas);
+  return { nr: parseArtNr(data.text || '', ean), text: data.text || '' };
+}
+
+function setEan(v, auto) { if (!v) return; if (!S.eanAuto && $('iEan').value.trim() && auto) return; $('iEan').value = v; S.eanAuto = auto; checkEan(); }
+function setArt(v, auto) { if (!v) return; if (!S.artAuto && $('iArt').value.trim() && auto) return; $('iArt').value = v; S.artAuto = auto; ready(); }
+function checkEan() {
+  const v = $('iEan').value.replace(/\s/g, '');
+  if (!v) st('eanSt', '');
+  else if (X.eanValid(v)) {
+    const dup = items.find(i => i.ean === v);
+    st('eanSt', dup ? 'Gültig – aber schon in der Liste (' + (dup.artnr || 'ohne Artikelnr.') + ')' : 'Gültige EAN ✓', dup ? 'warn' : 'ok');
+  } else st('eanSt', 'Prüfziffer passt nicht – bitte kontrollieren', 'bad');
+  ready();
+}
+$('iEan').addEventListener('input', () => { S.eanAuto = false; checkEan(); });
+$('iArt').addEventListener('input', () => { S.artAuto = false; ready(); });
+
+async function readLabel(file, fromPart) {
+  const { im, u } = await loadImg(file);
+  if (!fromPart) { $('lThumb').src = u; $('lThumb').hidden = false; }
+  S.labelCanvas = toCanvas(im, 1800);
+  st('lSt', fromPart ? 'Suche Etikett im Teil-Foto …' : 'Lese Barcode …'); $('lSt').classList.add('busy');
+  const msgs = [];
+  const ean = await decodeEAN(im).catch(() => null);
+  if (ean) { setEan(ean, true); msgs.push('Barcode gescannt'); }
+  if (!fromPart) {
+    st('lSt', (msgs.length ? msgs.join(' · ') + ' · ' : '') + 'Lese Artikelnummer … (beim ersten Mal etwas länger)'); $('lSt').classList.add('busy');
+    try {
+      const r = await readArtNr(S.labelCanvas, ean || '');
+      if (r.nr) { setArt(r.nr, true); msgs.push('Artikelnummer gelesen'); }
+      if (!ean) { // EAN-Ziffern im Klartext unter dem Strichcode suchen
+        const t = r.text.replace(/(\d)[ \t]+(?=\d)/g, '$1'), hit = (t.match(/\d{13}|\d{8}/g) || []).find(X.eanValid);
+        if (hit) { setEan(hit, true); msgs.push('EAN aus den Ziffern gelesen'); }
+      }
+    }
+    catch (e) { msgs.push('Texterkennung nicht verfügbar'); }
+  }
+  $('lSt').classList.remove('busy');
+  if (msgs.length) st('lSt', msgs.join(' · ') + ' – bitte kurz prüfen.', msgs.some(m => /gescannt|gelesen/.test(m)) ? 'ok' : 'warn');
+  else st('lSt', fromPart ? '' : 'Nichts erkannt – bitte Felder ausfüllen oder näher und gerade fotografieren.', 'warn');
+  if (!$('iArt').value && !fromPart) st('lSt', $('lSt').textContent + ' Artikelnummer bitte eintippen.', 'warn');
+  ready();
+}
+$('fLabel').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) readLabel(f).catch(err => { $('lSt').classList.remove('busy'); st('lSt', 'Fehler: ' + err.message, 'bad'); }); });
+
+// ---------- Teil-Foto ----------
+const LP = 4;
+let bgOff = ls.get('bgOff') === '1';
+async function readPart(file) {
+  st('pSt', 'Suche Messblatt …'); $('pSt').classList.add('busy'); $('edWrap').hidden = true; S.part = null; ready();
+  await new Promise(r => setTimeout(r, 30));
+  const { im, u } = await loadImg(file);
+  try {
+    const full = toCanvas(im, 4000), work = toCanvas(full, 2000);
+    const det = V.detectMarkers(pix(work));
+    if (!det.ok) { $('pSt').classList.remove('busy'); st('pSt', 'Messblatt nicht erkannt (' + (det.found || 0) + ' von 4 Ecken-Markern gefunden). Bitte so fotografieren, dass alle 4 Ecken sichtbar und scharf sind.', 'bad'); return; }
+    const s = full.width / work.width, F = V.frame(det.pts.map(p => ({ x: p.x * s, y: p.y * s })), calK());
+    const fp = pix(full), lo = V.warp(fp, F.H, F.area, LP);
+    const seg = V.segment(lo, LP), ob = seg && seg.box;
+    let loW = null;
+    if (seg) { const cp = { w: lo.w, h: lo.h, data: new Uint8ClampedArray(lo.data) }; loW = bmpCanvas(V.whiten(cp, { u0: 0, v0: 0 }, LP, V.maskSampler(seg))); }
+    S.part = { fp, F, lo, loC: bmpCanvas(lo), loW, seg, auto: null };
+    const W = F.area.u1 - F.area.u0, H = F.area.v1 - F.area.v0;
+    S.part.auto = ob ? { x0: Math.max(0, ob.u0 - 1), y0: Math.max(0, ob.v0 - 1), x1: Math.min(W, ob.u1 + 1), y1: Math.min(H, ob.v1 + 1) } : { x0: W * .25, y0: H * .25, x1: W * .75, y1: H * .75 };
+    S.rect = { ...S.part.auto };
+    $('pSt').classList.remove('busy');
+    st('pSt', ob ? 'Messblatt erkannt, Teil zugeschnitten.' : 'Messblatt erkannt, aber kein Teil gefunden – Rahmen bitte von Hand setzen.', ob ? 'ok' : 'warn');
+    $('edWrap').hidden = false; draw(); ready();
+    if (!$('iEan').value) readLabel(file, true).catch(() => {});
+  } finally { URL.revokeObjectURL(u); }
+}
+$('fPart').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) readPart(f).catch(err => { $('pSt').classList.remove('busy'); st('pSt', 'Fehler: ' + err.message, 'bad'); }); });
+$('cBg').checked = !bgOff;
+$('cBg').addEventListener('change', () => { bgOff = !$('cBg').checked; ls.set('bgOff', bgOff ? '1' : '0'); draw(); });
+$('bAuto').onclick = () => { if (S.part) { S.rect = { ...S.part.auto }; draw(); } };
+
+const cv = $('cv');
+function draw() {
+  if (!S.part) return;
+  const lo = S.part.loC, dpr = window.devicePixelRatio || 1, cw = cv.parentElement.clientWidth;
+  if (!cw) return;
+  cv.width = Math.round(cw * dpr); cv.height = Math.round(cw * lo.height / lo.width * dpr);
+  const k = cv.width / lo.width * LP, g = cv.getContext('2d');
+  g.drawImage(lo, 0, 0, cv.width, cv.height);
+  const r = S.rect, x = r.x0 * k, y = r.y0 * k, w = (r.x1 - r.x0) * k, h = (r.y1 - r.y0) * k;
+  if (!bgOff && S.part.loW) g.drawImage(S.part.loW, r.x0 * LP, r.y0 * LP, (r.x1 - r.x0) * LP, (r.y1 - r.y0) * LP, x, y, w, h);
+  g.fillStyle = 'rgba(10,13,24,.55)'; g.beginPath(); g.rect(0, 0, cv.width, cv.height); g.rect(x, y, w, h); g.fill('evenodd');
+  g.save(); g.lineWidth = 1 * dpr; g.font = (10 * dpr) + 'px Inter, sans-serif'; g.fillStyle = '#1240e0';
+  for (let c = 1; c * 10 < (r.x1 - r.x0); c++) { const X0 = x + c * 10 * k; g.strokeStyle = c % 5 ? 'rgba(18,64,224,.35)' : 'rgba(18,64,224,.7)'; g.beginPath(); g.moveTo(X0, y); g.lineTo(X0, y + h); g.stroke(); if (k * 10 > 14 * dpr || c % 5 === 0) g.fillText(c, X0 + 2 * dpr, y + 12 * dpr); }
+  for (let c = 1; c * 10 < (r.y1 - r.y0); c++) { const Y0 = y + c * 10 * k; g.strokeStyle = c % 5 ? 'rgba(18,64,224,.35)' : 'rgba(18,64,224,.7)'; g.beginPath(); g.moveTo(x, Y0); g.lineTo(x + w, Y0); g.stroke(); if (k * 10 > 14 * dpr || c % 5 === 0) g.fillText(c, x + 3 * dpr, Y0 - 2 * dpr); }
+  g.restore();
+  g.strokeStyle = '#1240e0'; g.lineWidth = 2.5 * dpr; g.strokeRect(x, y, w, h);
+  g.fillStyle = '#fff'; const hs = 9 * dpr;
+  for (const [px, py] of [[x, y], [x + w, y], [x + w, y + h], [x, y + h]]) { g.beginPath(); g.arc(px, py, hs, 0, 7); g.fill(); g.stroke(); }
+  const sz = $('size'); sz.textContent = fmt(r.x1 - r.x0) + ' × ' + fmt(r.y1 - r.y0) + ' mm';
+  const sm = document.createElement('small'); sm.textContent = '  Zuschnitt B × H'; sz.append(sm);
+}
+let drag = null;
+function mm(ev) { const b = cv.getBoundingClientRect(), k = b.width / S.part.loC.width * LP; return { x: (ev.clientX - b.left) / k, y: (ev.clientY - b.top) / k, k }; }
+cv.addEventListener('pointerdown', ev => {
+  if (!S.part) return; const p = mm(ev), r = S.rect, tol = 22 / p.k;
+  let best = null, bd = tol;
+  for (const c of [['x0', 'y0'], ['x1', 'y0'], ['x1', 'y1'], ['x0', 'y1']]) { const d = Math.hypot(r[c[0]] - p.x, r[c[1]] - p.y); if (d < bd) { bd = d; best = c; } }
+  if (best) drag = { type: 'c', c: best };
+  else if (p.x > r.x0 && p.x < r.x1 && p.y > r.y0 && p.y < r.y1) drag = { type: 'm', p, r0: { ...r } };
+  else return;
+  cv.setPointerCapture(ev.pointerId); ev.preventDefault();
+});
+cv.addEventListener('pointermove', ev => {
+  if (!drag) return; const p = mm(ev), W = S.part.loC.width / LP, H = S.part.loC.height / LP, r = S.rect;
+  if (drag.type === 'c') { const [cx, cy] = drag.c; r[cx] = Math.max(0, Math.min(W, p.x)); r[cy] = Math.max(0, Math.min(H, p.y)); }
+  else {
+    const dx = p.x - drag.p.x, dy = p.y - drag.p.y, w = drag.r0.x1 - drag.r0.x0, h = drag.r0.y1 - drag.r0.y0;
+    r.x0 = Math.max(0, Math.min(W - w, drag.r0.x0 + dx)); r.y0 = Math.max(0, Math.min(H - h, drag.r0.y0 + dy)); r.x1 = r.x0 + w; r.y1 = r.y0 + h;
+  }
+  draw();
+});
+const endDrag = () => { if (!drag) return; drag = null; const r = S.rect; if (r.x0 > r.x1) [r.x0, r.x1] = [r.x1, r.x0]; if (r.y0 > r.y1) [r.y0, r.y1] = [r.y1, r.y0]; if (r.x1 - r.x0 < 3) r.x1 = r.x0 + 3; if (r.y1 - r.y0 < 3) r.y1 = r.y0 + 3; draw(); };
+cv.addEventListener('pointerup', endDrag); cv.addEventListener('pointercancel', endDrag);
+new ResizeObserver(() => draw()).observe($('ed'));
+
+// ---------- Freigabe ----------
+function ready() {
+  const ean = $('iEan').value.replace(/\s/g, ''), art = $('iArt').value.trim();
+  const eanOk = !ean || X.eanValid(ean), idOk = (ean && eanOk) || art, miss = [];
+  if (!idOk) miss.push(ean && !eanOk ? 'EAN ungültig' : 'EAN oder Artikelnummer fehlt');
+  if (!S.part) miss.push('Teil-Foto fehlt');
+  if (!me) miss.push('nicht angemeldet');
+  $('bRel').disabled = miss.length > 0;
+  st('relSt', miss.length ? 'Noch nicht bereit: ' + miss.join(', ') + '.' : 'Alles bereit' + (ean && items.some(i => i.ean === ean) ? ' – Achtung, EAN ist schon in der Liste.' : '.'), miss.length ? '' : 'ok');
+}
+$('bRel').onclick = async () => {
+  const b = $('bRel'); b.disabled = true; b.classList.add('busy');
+  try {
+    const A = S.part.F.area, r = S.rect;
+    const rr = { u0: A.u0 + r.x0, u1: A.u0 + r.x1, v0: A.v0 + r.y0, v1: A.v0 + r.y1 };
+    const wmm = rr.u1 - rr.u0, hmm = rr.v1 - rr.v0, p = Math.min(10, Math.sqrt(6e6 / (wmm * hmm)));
+    const hiImg = V.warp(S.part.fp, S.part.F.H, rr, p);
+    if (!bgOff && S.part.seg) V.whiten(hiImg, { u0: r.x0, v0: r.y0 }, p, V.maskSampler(S.part.seg));
+    const blob = await blobOf(bmpCanvas(hiImg), 'image/jpeg', 0.88);
+    const path = new Date().toISOString().slice(0, 10) + '/' + (crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random().toString(36).slice(2)) + '.jpg';
+    const up = await sb.storage.from(CFG.bucket).upload(path, blob, { contentType: 'image/jpeg' });
+    if (up.error) throw up.error;
+    const ean = $('iEan').value.replace(/\s/g, '');
+    const ins = await sb.from(CFG.table).insert({ ean: X.eanValid(ean) ? ean : null, artnr: $('iArt').value.trim().slice(0, 80) || null, wmm: Math.round(wmm * 10) / 10, hmm: Math.round(hmm * 10) / 10, img: path, created_by_email: me.email });
+    if (ins.error) { await sb.storage.from(CFG.bucket).remove([path]); throw ins.error; }
+    toast('Freigegeben ✓ (' + ($('iArt').value.trim() || ean) + ')');
+    reset(); loadList();
+  } catch (e) {
+    st('relSt', 'Speichern fehlgeschlagen: ' + (e.message || e), 'bad');
+    b.disabled = false;
+  }
+  b.classList.remove('busy');
+};
+function reset() {
+  S.labelCanvas = null; S.part = null; S.rect = null; S.eanAuto = S.artAuto = false;
+  $('iEan').value = ''; $('iArt').value = ''; $('lThumb').hidden = true; $('edWrap').hidden = true;
+  st('lSt', ''); st('pSt', ''); st('eanSt', ''); ready(); window.scrollTo(0, 0);
+}
+$('bReset').onclick = reset;
+
+// ---------- Barcode-Grafik ----------
+function barcodeCanvas(code) {
+  const { m, guard } = X.eanModules(code), M = 4, ql = code.length === 13 ? 11 : 7, qr = 7, mods = ql + m.length + qr;
+  const barH = 69 * M, txt = 9 * M, c = document.createElement('canvas'); c.width = mods * M; c.height = barH + txt + 2 * M;
+  const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.fillStyle = '#000';
+  for (let i = 0; i < m.length; i++) if (m[i] === '1') g.fillRect((ql + i) * M, M, M, guard.has(i) ? barH + txt * 0.5 : barH);
+  g.font = (8 * M) + 'px Arial, sans-serif'; g.textAlign = 'center';
+  const y = barH + txt + M;
+  if (code.length === 13) {
+    g.fillText(code[0], 5 * M, y);
+    for (let i = 0; i < 6; i++) g.fillText(code[1 + i], (ql + 3 + i * 7 + 3.5) * M, y);
+    for (let i = 0; i < 6; i++) g.fillText(code[7 + i], (ql + 50 + i * 7 + 3.5) * M, y);
+  } else {
+    for (let i = 0; i < 4; i++) g.fillText(code[i], (ql + 3 + i * 7 + 3.5) * M, y);
+    for (let i = 0; i < 4; i++) g.fillText(code[4 + i], (ql + 36 + i * 7 + 3.5) * M, y);
+  }
+  return { c, wmm: mods * 0.33, hmm: c.height / M * 0.33 };
+}
+
+// ---------- Liste / Vorschau ----------
+const dt = t => new Date(t).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+function filtered() { const q = $('iQ').value.trim().toLowerCase(); return q ? items.filter(i => (i.artnr || '').toLowerCase().includes(q) || (i.ean || '').includes(q)) : items; }
+async function signUrls(paths) {
+  const need = paths.filter(p => !urls[p]);
+  for (let i = 0; i < need.length; i += 100) {
+    const { data } = await sb.storage.from(CFG.bucket).createSignedUrls(need.slice(i, i + 100), 3600);
+    (data || []).forEach(d => { if (d.signedUrl) urls[d.path] = d.signedUrl; });
+  }
+}
+async function loadList() {
+  if (!sb || !me) return;
+  const { data, error } = await sb.from(CFG.table).select('*').order('created_at', { ascending: false }).limit(2000);
+  if (error) { $('tb').textContent = ''; const tr = $('tb').insertRow(), td = tr.insertCell(); td.colSpan = 8; td.className = 'empty'; td.textContent = 'Liste nicht ladbar: ' + error.message; return; }
+  items = data || [];
+  $('cnt').textContent = items.length ? '(' + items.length + ')' : '';
+  checkEan();
+  if (!$('list').hidden) render();
+}
+async function render() {
+  const list = filtered(), tb = $('tb');
+  $('bXl').disabled = !list.length; $('bXl').textContent = 'Excel herunterladen (' + list.length + ')';
+  await signUrls(list.map(i => i.img));
+  tb.textContent = '';
+  if (!list.length) { const tr = tb.insertRow(), td = tr.insertCell(); td.colSpan = 8; td.className = 'empty'; td.textContent = items.length ? 'Keine Treffer.' : 'Noch keine Artikel freigegeben.'; return; }
+  const maxW = Math.max(...list.map(i => i.wmm || 10)), avail = Math.min(260, Math.max(120, window.innerWidth * 0.4)), sc = Math.min(2, avail / maxW);
+  $('xlNote').textContent = 'Vorschau der Excel-Datei, Bilder im Maßstab ca. 1 : ' + fmt(3.78 / sc) + ' – in Excel 1 : 1 (beim Drucken mit 100 %). Zeile antippen zum Bearbeiten.';
+  list.forEach((it, n) => {
+    const tr = tb.insertRow(); tr.className = 'it'; tr.tabIndex = 0;
+    const rn = tr.insertCell(); rn.className = 'rn'; rn.textContent = n + 2;
+    const a = tr.insertCell(), im = document.createElement('img'); if (urls[it.img]) im.src = urls[it.img]; im.alt = it.artnr || it.ean || 'Artikel'; im.loading = 'lazy';
+    im.style.width = (it.wmm * sc) + 'px'; im.style.height = (it.hmm * sc) + 'px'; a.append(im);
+    const b = tr.insertCell();
+    if (it.ean && X.eanValid(it.ean)) { const bc = barcodeCanvas(it.ean); bc.c.style.width = Math.min(150, bc.wmm * sc * 1.4) + 'px'; bc.c.style.height = 'auto'; bc.c.style.display = 'block'; b.append(bc.c); }
+    const c = tr.insertCell(); c.textContent = it.artnr || '–';
+    const d = tr.insertCell(); d.className = 'n'; d.textContent = it.ean || '–';
+    const e = tr.insertCell(); e.className = 'n'; e.textContent = fmt(it.wmm) + ' × ' + fmt(it.hmm) + ' mm';
+    const f = tr.insertCell(); f.className = 'n'; f.textContent = dt(it.created_at);
+    const g = tr.insertCell(); g.textContent = it.created_by_email || '–';
+    tr.onclick = () => openEdit(it); tr.onkeydown = ev => { if (ev.key === 'Enter') openEdit(it); };
+  });
+}
+$('iQ').addEventListener('input', render);
+let rw = window.innerWidth; window.addEventListener('resize', () => { if (Math.abs(window.innerWidth - rw) > 60) { rw = window.innerWidth; if (!$('list').hidden) render(); } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) loadList(); });
+
+// ---------- Bearbeiten ----------
+function openEdit(it) {
+  editing = it; $('mImg').src = urls[it.img] || ''; $('mArt').value = it.artnr || ''; $('mEan').value = it.ean || ''; st('mSt', '');
+  $('mDel').textContent = 'Löschen'; $('mDel').dataset.c = ''; $('mod').classList.add('on');
+}
+const closeEdit = () => { $('mod').classList.remove('on'); editing = null; };
+$('mCancel').onclick = closeEdit; $('mod').addEventListener('click', e => { if (e.target === $('mod')) closeEdit(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && editing) closeEdit(); });
+$('mSave').onclick = async () => {
+  const ean = $('mEan').value.replace(/\s/g, ''), art = $('mArt').value.trim();
+  if (ean && !X.eanValid(ean)) return st('mSt', 'EAN-Prüfziffer passt nicht.', 'bad');
+  if (!ean && !art) return st('mSt', 'EAN oder Artikelnummer angeben.', 'bad');
+  const { error } = await sb.from(CFG.table).update({ ean: ean || null, artnr: art.slice(0, 80) || null }).eq('id', editing.id);
+  if (error) return st('mSt', 'Speichern fehlgeschlagen: ' + error.message, 'bad');
+  toast('Gespeichert'); closeEdit(); loadList();
+};
+$('mDel').onclick = async () => {
+  const b = $('mDel');
+  if (!b.dataset.c) { b.dataset.c = '1'; b.textContent = 'Wirklich löschen?'; return; }
+  const it = editing, { error } = await sb.from(CFG.table).delete().eq('id', it.id);
+  if (error) return st('mSt', 'Löschen fehlgeschlagen: ' + error.message, 'bad');
+  sb.storage.from(CFG.bucket).remove([it.img]).catch(() => {});
+  toast('Gelöscht'); closeEdit(); loadList();
+};
+
+// ---------- Excel ----------
+function saveFile(blob, name) {
+  const u = URL.createObjectURL(blob), a = document.createElement('a');
+  a.href = u; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(u), 60000);
+}
+$('bXl').onclick = async () => {
+  const b = $('bXl'), list = filtered(); b.disabled = true; b.classList.add('busy');
+  try {
+    const rows = [];
+    for (let i = 0; i < list.length; i++) {
+      const it = list[i]; b.firstChild.textContent = 'Excel wird erstellt … ' + (i + 1) + '/' + list.length;
+      const dl = await sb.storage.from(CFG.bucket).download(it.img);
+      if (dl.error) throw dl.error;
+      const img = { data: new Uint8Array(await dl.data.arrayBuffer()), ext: 'jpeg', wmm: it.wmm, hmm: it.hmm };
+      let bar = null;
+      if (it.ean && X.eanValid(it.ean)) { const bc = barcodeCanvas(it.ean); bar = { data: new Uint8Array(await (await blobOf(bc.c, 'image/png')).arrayBuffer()), ext: 'png', wmm: bc.wmm, hmm: bc.hmm }; }
+      rows.push({ img, bar, cells: [it.artnr || '', it.ean || '', fmt(it.wmm) + ' × ' + fmt(it.hmm) + ' mm', dt(it.created_at), it.created_by_email || ''] });
+    }
+    const out = X.build(rows, ['Bild (maßstäblich)', 'Barcode', 'Artikelnummer', 'EAN', 'Maße B × H', 'Erfasst am', 'Erfasst von'], [18, 16, 17, 17, 26]);
+    const d = new Date(), stamp = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    saveFile(new Blob([out], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), 'Artikelliste ' + stamp + '.xlsx');
+    toast('Excel erstellt');
+  } catch (e) { toast('Excel fehlgeschlagen: ' + (e.message || e)); }
+  b.classList.remove('busy'); b.disabled = false; b.textContent = 'Excel herunterladen (' + filtered().length + ')';
+};
+
+// ---------- Anmeldung ----------
+function showApp(user) {
+  me = user;
+  $('login').hidden = !!user; $('tabs').hidden = !user; $('bOut').hidden = !user;
+  $('sub').textContent = user ? 'Angemeldet als ' + user.email : 'Bitte anmelden';
+  if (user) { tab(location.hash === '#liste' ? 'list' : 'cap'); loadList(); }
+  else { $('cap').hidden = true; $('list').hidden = true; }
+  ready();
+}
+$('fLogin').addEventListener('submit', async e => {
+  e.preventDefault();
+  const b = $('bLogin'); b.disabled = true; b.classList.add('busy'); st('loginSt', '');
+  if (!sb) { b.disabled = false; b.classList.remove('busy'); return st('loginSt', 'Keine Verbindung zum Speicher – Internet prüfen und Seite neu laden.', 'bad'); }
+  let data = {}, error = null;
+  try { ({ data, error } = await sb.auth.signInWithPassword({ email: $('iMail').value.trim(), password: $('iPw').value })); } catch (x) { error = x; }
+  b.disabled = false; b.classList.remove('busy');
+  if (error) return st('loginSt', /invalid/i.test(error.message) ? 'E-Mail oder Passwort falsch.' : 'Anmeldung fehlgeschlagen: ' + error.message, 'bad');
+  $('iPw').value = ''; showApp(data.user);
+});
+$('bOut').onclick = async () => { await sb.auth.signOut(); items = []; urls = {}; showApp(null); };
+
+(async () => {
+  if (!window.supabase || !CFG) { $('login').hidden = false; st('loginSt', 'Verbindung zum Speicher nicht möglich (Internet?).', 'bad'); return; }
+  sb = window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseKey, { auth: { persistSession: true, autoRefreshToken: true } });
+  const { data } = await sb.auth.getSession();
+  showApp(data.session ? data.session.user : null);
+  sb.auth.onAuthStateChange((ev, session) => { if (ev === 'SIGNED_OUT') showApp(null); });
+  // Live-Aktualisierung, wenn Kollegen etwas freigeben
+  try { sb.channel('artikel').on('postgres_changes', { event: '*', schema: 'public', table: CFG.table }, () => loadList()).subscribe(); } catch (e) {}
+})();
+}

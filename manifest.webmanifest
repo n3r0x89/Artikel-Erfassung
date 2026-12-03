@@ -1,0 +1,8 @@
+{
+  "name": "Artikel-Erfassung",
+  "short_name": "Artikel",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#1240e0"
+}

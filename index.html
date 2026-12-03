@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Artikel-Erfassung</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#1240e0">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: nüchternes Werkstatt-Werkzeug, schnell mit dem Daumen bedienbar
+   IDEA: technisches Datenblatt / Prüfprotokoll mit Messraster
+   PICTURE: das entzerrte Messfoto mit Zuschnittrahmen ist das Bild
+   COLOUR and TYPE: Kobalt-Titelleiste, Weiß, blasse Blau-Zonen; Space Grotesk + Inter
+   LAYOUT: eine Spalte, nummerierte Schritte, Liste als Excel-Vorschau */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0a0d18);--ink:light-dark(#0b0f1c,#e8ecf7);--mut:light-dark(#4d5570,#9aa3bd);--zone:light-dark(#eef2ff,#141a2e);--line:light-dark(#cfd6ea,#28314d);--co:#1240e0;--co2:light-dark(#0d32b8,#6f8dff);--ok:light-dark(#0b7a3b,#4cd284);--bad:light-dark(#b3261e,#ff8a80);--warn:light-dark(#8a5a00,#ffc85a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Space Grotesk",Inter,sans-serif;font-weight:600;margin:0;line-height:1.1}
+.strip{background:var(--co);color:#fff;padding:14px max(4vw,14px) 0;position:sticky;top:0;z-index:5}
+.strip{position:sticky}.strip h1{font-size:22px}.out{position:absolute;top:12px;right:max(4vw,14px);background:transparent;border:1px solid rgba(255,255,255,.5);color:#fff;border-radius:6px;font:500 13px Inter,sans-serif;padding:6px 10px;min-height:34px;cursor:pointer}
+a.btn{text-decoration:none}.strip .sub{font-size:13px;opacity:.85;margin-top:2px}
+.tabs{display:flex;gap:4px;margin-top:12px}
+.tabs button{flex:1;background:transparent;color:#fff;border:0;border-bottom:3px solid transparent;font:600 15px Inter,sans-serif;padding:10px 6px;min-height:44px;cursor:pointer;opacity:.8}
+.tabs button[aria-selected=true]{border-color:#fff;opacity:1}
+main{max-width:860px;margin:0 auto;padding:16px max(4vw,14px) 60px}
+.step{border:1px solid var(--line);border-radius:10px;margin-bottom:14px;overflow:hidden}
+.step>header{display:flex;align-items:center;gap:10px;background:var(--zone);padding:10px 14px}
+.step>header b{display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--co);color:#fff;font:600 15px "Space Grotesk",sans-serif;flex:none}
+.step>header h2{font-size:17px}.step .body{padding:14px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:46px;padding:10px 16px;border-radius:8px;border:1px solid var(--co);background:var(--co);color:#fff;font:600 16px Inter,sans-serif;cursor:pointer;text-align:center}
+.btn.sec{background:transparent;color:var(--co2);border-color:var(--line)}
+.btn.wide{width:100%}.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn:focus-visible,input:focus-visible,.tabs button:focus-visible{outline:3px solid #ffb400;outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.fields{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;margin-top:12px}
+@media(max-width:520px){.fields{grid-template-columns:minmax(0,1fr)}}
+label{display:block;font-size:13px;font-weight:600;color:var(--mut);margin-bottom:4px}
+input[type=text],input[type=password],input[type=search],input[type=number]{width:100%;font:16px Inter,sans-serif;padding:11px 12px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);min-height:46px}
+.hint{font-size:13px;color:var(--mut);margin:6px 0 0}
+.st{font-size:14px;margin-top:8px;min-height:1.4em}.st.ok{color:var(--ok)}.st.bad{color:var(--bad)}.st.warn{color:var(--warn)}
+.thumb{max-height:110px;max-width:45%;border-radius:6px;border:1px solid var(--line)}
+.ed{position:relative;margin-top:12px;touch-action:none;user-select:none;-webkit-user-select:none}
+.ed canvas{display:block;width:100%;height:auto;border-radius:6px;background:#fff}
+.size{font:600 28px "Space Grotesk",sans-serif;margin-top:10px}.size small{font:500 14px Inter,sans-serif;color:var(--mut)}
+.chk{display:inline-flex;align-items:center;gap:8px;font-size:15px;font-weight:500;color:var(--ink);min-height:44px;margin:0;cursor:pointer}.chk input{width:22px;height:22px;accent-color:var(--co)}
+.file{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+details{border:1px solid var(--line);border-radius:10px;padding:12px 14px}summary{font-weight:600;cursor:pointer;min-height:28px}
+.toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin-bottom:12px}.toolbar>div{flex:1 1 220px}
+.xlw{overflow-x:auto;border:1px solid var(--line);border-radius:8px}
+table.xl{border-collapse:collapse;font-size:13px;min-width:100%}
+.xl th,.xl td{border:1px solid var(--line);padding:6px 8px;vertical-align:top;text-align:left}
+.xl thead tr:first-child th{background:var(--zone);color:var(--mut);font-weight:500;text-align:center;font-size:12px;padding:2px}
+.xl thead tr:nth-child(2) th{background:light-dark(#e8ecf4,#1b2340);white-space:nowrap}
+.xl td.n{white-space:nowrap;font-variant-numeric:tabular-nums}
+.xl .rn{background:var(--zone);color:var(--mut);text-align:center;font-size:12px;width:28px}
+.xl img{display:block;background:#fff}
+.xl tr.it{cursor:pointer}.xl tr.it:hover td{background:light-dark(#f6f8ff,#121933)}
+.empty{padding:28px;text-align:center;color:var(--mut)}
+.modal{position:fixed;inset:0;background:rgba(5,8,20,.55);display:none;align-items:end;justify-content:center;z-index:20;padding:12px}
+.modal.on{display:flex}.sheet{background:var(--bg);border-radius:14px;padding:18px;width:min(520px,100%);max-height:90vh;overflow:auto}
+.sheet img{max-width:100%;max-height:240px;display:block;margin:0 auto 10px;background:#fff;border-radius:6px}
+.toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:8px;font-size:14px;z-index:30;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw}
+.toast.on{opacity:1}
+.busy::after{content:"";width:14px;height:14px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;display:inline-block;animation:sp .8s linear infinite;vertical-align:-2px;margin-left:6px}
+@keyframes sp{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.busy::after{animation:none}}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div class="strip">
+  <h1>Artikel-Erfassung</h1>
+  <div class="sub" id="sub">Etikett + Teil fotografieren, maßgetreu in die Excel-Liste</div>
+  <button id="bOut" class="out" hidden>Abmelden</button>
+  <div class="tabs" role="tablist" id="tabs" hidden>
+    <button role="tab" id="tCap" aria-selected="true">Erfassen</button>
+    <button role="tab" id="tList" aria-selected="false">Liste &amp; Excel <span id="cnt"></span></button>
+  </div>
+</div>
+
+<main>
+<section id="login" hidden>
+  <div class="step"><header><b>?</b><h2>Anmelden</h2></header><div class="body">
+    <form id="fLogin">
+      <div class="fields" style="grid-template-columns:minmax(0,1fr)">
+        <div><label for="iMail">E-Mail</label><input type="text" id="iMail" autocomplete="username" inputmode="email"></div>
+        <div><label for="iPw">Passwort</label><input type="password" id="iPw" autocomplete="current-password"></div>
+      </div>
+      <button class="btn wide" id="bLogin" style="margin-top:14px">Anmelden</button>
+      <div class="st" id="loginSt"></div>
+      <p class="hint">Keinen Zugang? Bitte beim Verwalter der App melden.</p>
+    </form>
+  </div></div>
+</section>
+<section id="cap" hidden>
+  <div class="step"><header><b>1</b><h2>Etikett fotografieren</h2></header><div class="body">
+    <div class="row">
+      <label class="btn" for="fLabel">Etikett-Foto aufnehmen</label>
+      <input class="file" type="file" id="fLabel" accept="image/*" capture="environment">
+      <img id="lThumb" class="thumb" alt="Etikett" hidden>
+    </div>
+    <div class="st" id="lSt"></div>
+    <div class="fields">
+      <div><label for="iArt">Artikelnummer</label><input type="text" id="iArt" autocomplete="off" placeholder="vom Etikett"></div>
+      <div><label for="iEan">EAN (Barcode)</label><input type="text" id="iEan" inputmode="numeric" autocomplete="off" placeholder="13 oder 8 Ziffern"><div class="st" id="eanSt" style="margin-top:4px"></div></div>
+    </div>
+  </div></div>
+
+  <div class="step"><header><b>2</b><h2>Teil auf dem Messblatt fotografieren</h2></header><div class="body">
+    <div class="row">
+      <label class="btn" for="fPart">Teil-Foto aufnehmen</label>
+      <input class="file" type="file" id="fPart" accept="image/*" capture="environment">
+    </div>
+    <p class="hint">Alle 4 Ecken-Marker müssen im Bild sein. Möglichst senkrecht von oben, ohne harte Schatten.</p>
+    <div class="st" id="pSt"></div>
+    <div id="edWrap" hidden>
+      <div class="ed" id="ed"><canvas id="cv"></canvas></div>
+      <div class="size" id="size"></div>
+      <p class="hint">Rahmen an den Ecken ziehen oder in der Mitte verschieben, falls der Zuschnitt nicht passt.</p>
+      <div class="row"><button class="btn sec" id="bAuto">Automatisch zuschneiden</button>
+        <label class="chk"><input type="checkbox" id="cBg"> Hintergrund entfernen (weiß)</label></div>
+      <p class="hint">Blaue Linien = 1-cm-Raster, gezählt ab der Ecke links oben des Zuschnitts.</p>
+    </div>
+  </div></div>
+
+  <div class="step"><header><b>3</b><h2>Prüfen und freigeben</h2></header><div class="body">
+    <div class="st" id="relSt">Noch nicht bereit: Etikett-Daten und Teil-Foto fehlen.</div>
+    <button class="btn wide" id="bRel" disabled style="margin-top:8px">Freigeben und in Liste übernehmen</button>
+    <button class="btn sec wide" id="bReset" style="margin-top:8px">Neuen Artikel beginnen</button>
+  </div></div>
+
+  <details>
+    <summary>Messblatt drucken &amp; Druck-Korrektur</summary>
+    <p class="hint">Das Messblatt mit 100 % („Tatsächliche Größe“) drucken. Danach den Kontrollbalken unten nachmessen. Ist er nicht genau 100 mm lang, trage den gemessenen Wert hier ein – die App rechnet das heraus.</p>
+    <div class="row" style="margin-top:10px">
+      <a class="btn sec" id="bPdf" href="Messblatt%20A4.pdf" download>Messblatt (PDF) herunterladen</a>
+      <div style="flex:1 1 160px"><label for="iCal">Kontrollbalken gemessen (mm)</label><input type="number" id="iCal" step="0.1" min="90" max="110" value="100"></div>
+    </div>
+  </details>
+</section>
+
+<section id="list" hidden>
+  <div class="toolbar">
+    <div><label for="iQ">Suchen</label><input type="search" id="iQ" placeholder="Artikelnummer oder EAN"></div>
+    <button class="btn" id="bXl" disabled>Excel herunterladen</button>
+  </div>
+  <p class="hint" id="xlNote">Vorschau der Excel-Datei. Bilder in der Vorschau verkleinert, in Excel 1:1 (beim Drucken mit 100 %). Zeile antippen zum Bearbeiten.</p>
+  <div class="xlw"><table class="xl" id="tbl">
+    <thead><tr><th></th><th>A</th><th>B</th><th>C</th><th>D</th><th>E</th><th>F</th><th>G</th></tr>
+    <tr><th class="rn">1</th><th>Bild (maßstäblich)</th><th>Barcode</th><th>Artikelnummer</th><th>EAN</th><th>Maße B × H</th><th>Erfasst am</th><th>Erfasst von</th></tr></thead>
+    <tbody id="tb"><tr><td colspan="8" class="empty" id="emptyMsg">Liste wird geladen …</td></tr></tbody>
+  </table></div>
+</section>
+</main>
+
+<div class="modal" id="mod"><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="mTitle">
+  <h2 id="mTitle" style="font-size:20px;margin-bottom:12px">Artikel bearbeiten</h2>
+  <img id="mImg" alt="">
+  <div class="fields" style="grid-template-columns:minmax(0,1fr)">
+    <div><label for="mArt">Artikelnummer</label><input type="text" id="mArt"></div>
+    <div><label for="mEan">EAN</label><input type="text" id="mEan" inputmode="numeric"></div>
+  </div>
+  <div class="st" id="mSt"></div>
+  <div class="row" style="margin-top:12px">
+    <button class="btn" id="mSave">Speichern</button>
+    <button class="btn sec" id="mCancel">Abbrechen</button>
+    <button class="btn sec" id="mDel" style="margin-left:auto;color:var(--bad)">Löschen</button>
+  </div>
+</div></div>
+<div class="toast" id="toast"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"></script>
+<script src="config.js"></script>
+<script src="vision.js"></script>
+<script src="xlsx.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
