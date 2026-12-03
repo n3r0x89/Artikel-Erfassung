@@ -241,7 +241,7 @@ const V = (() => {
     const cd = (Math.max(a, c, d) - Math.min(a, c, d)) / Math.max(0.05, mean);
     return lr < T.dark || lr > T.bright || cd > T.chroma;
   }
-  const TH = { deep: 0.32, bright: 1.22, chroma: 0.14, tex: 0.035 };
+  const TH = { deep: 0.32, bright: 1.22, chroma: 0.14, tex: 0.035, edgeStep: 0.06, shadowChroma: 0.12 };
 
   // Komponenten behalten: größte + alle ab frac * größte
   function keepBig(m, w, h, p, frac) {
@@ -305,7 +305,33 @@ const V = (() => {
     mm = keepBig(mm, w, h, p, 0.03).out;
     const ro = Math.max(1, Math.round(p * 0.6));
     mm = morph(morph(mm, w, h, ro, false), w, h, ro, true);                       // Öffnen: dünne Schatten-Anhängsel ab
-    const kb = keepBig(mm, w, h, p, opt.keepFrac || 0.12);
+    let kb = keepBig(mm, w, h, p, opt.keepFrac || 0.12);
+    mm = fillHoles(kb.out, w, h);
+    // Schatten abschälen: vom Rand her neutrale, weiche, dunklere Pixel entfernen, an echten Kanten stoppen
+    // Graustufen-Schließen entfernt dünne dunkle Rasterlinien, echte Kanten bleiben
+    const gm = (src, r, mx) => { const t = new Float32Array(w * h), o = new Float32Array(w * h);
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let v = src[y * w + x]; for (let k = Math.max(0, x - r); k <= Math.min(w - 1, x + r); k++) { const q = src[y * w + k]; v = mx ? Math.max(v, q) : Math.min(v, q); } t[y * w + x] = v; }
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let v = t[y * w + x]; for (let k = Math.max(0, y - r); k <= Math.min(h - 1, y + r); k++) { const q = t[k * w + x]; v = mx ? Math.max(v, q) : Math.min(v, q); } o[y * w + x] = v; }
+      return o; };
+    const rg = Math.max(1, Math.round(p * 0.25));
+    const Ls2 = gm(gm(L, rg, true), rg, false), k2 = 1, maxD = Math.round(p * (opt.peelMM || 12));
+    const edge = new Uint8Array(w * h);
+    for (let y = k2; y < h - k2; y++) for (let x = k2; x < w - k2; x++) {
+      const i = y * w + x, g = Math.hypot(Ls2[i + k2] - Ls2[i - k2], Ls2[i + k2 * w] - Ls2[i - k2 * w]);
+      if (g > T.edgeStep) edge[i] = 1;
+    }
+    const edgeD = morph(edge, w, h, 1, true);
+    const shadowLike = i => CD[i] < T.shadowChroma && L[i] < 0.97 && L[i] > 0.18 && !edgeD[i];
+    const depth = new Int32Array(w * h).fill(-1), q = [];
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x;
+      if (mm[i] && ((x === 0 || !mm[i - 1]) || (x === w - 1 || !mm[i + 1]) || (y === 0 || !mm[i - w]) || (y === h - 1 || !mm[i + w])) && shadowLike(i)) { depth[i] = 0; q.push(i); } }
+    for (let qi = 0; qi < q.length; qi++) {
+      const i = q[qi]; mm[i] = 0; const d = depth[i]; if (d >= maxD) continue;
+      const x = i % w;
+      for (const j of [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]) if (j >= 0 && j < w * h && mm[j] && depth[j] < 0 && shadowLike(j)) { depth[j] = d + 1; q.push(j); }
+    }
+    mm = morph(morph(mm, w, h, r1 + 1, false), w, h, r1 + 1, true);
+    kb = keepBig(mm, w, h, p, opt.keepFrac || 0.12);
     mm = fillHoles(kb.out, w, h);
     if (!kb.comps.length) return null;
     let x0 = w, x1 = 0, y0 = h, y1 = 0;

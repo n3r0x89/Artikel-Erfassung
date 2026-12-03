@@ -132,13 +132,18 @@ function labelCrop(c) {
   g.drawImage(c, X0, Y0, X1 - X0, Y1 - Y0, 0, 0, out.width, out.height);
   return out;
 }
-async function readArtNr(canvas, ean) {
+const eanFromText = t => (t.replace(/(\d)[ \t]+(?=\d)/g, '$1').match(/\d{13}|\d{8}/g) || []).find(X.eanValid) || null;
+async function readArtNr(canvas, ean, crop) {
   const w = await ocrWorker(), shapes = new Set(items.map(i => i.artnr).filter(Boolean).map(shapeOf));
-  let text = '';
-  const crop = labelCrop(canvas);
-  if (crop) { text = (await w.recognize(crop)).data.text || ''; const nr = parseArtNr(text, ean, shapes); if (nr) return { nr, text }; }
-  const t2 = (await w.recognize(canvas)).data.text || '';
-  return { nr: parseArtNr(t2, ean, shapes), text: text + '\n' + t2 };
+  let nr = null, e = ean || null, text = '';
+  for (const c of [crop, canvas]) {
+    if (!c) continue;
+    const t = (await w.recognize(c)).data.text || ''; text += '\n' + t;
+    if (!e) e = eanFromText(t);
+    if (!nr) nr = parseArtNr(t, e || '', shapes);
+    if (nr && e) break;
+  }
+  return { nr, ean: e, text };
 }
 
 function setEan(v, auto) { if (!v) return; if (!S.eanAuto && $('iEan').value.trim() && auto) return; $('iEan').value = v; S.eanAuto = auto; checkEan(); }
@@ -159,26 +164,27 @@ async function readLabel(file, fromPart) {
   const { im, u } = await loadImg(file);
   if (!fromPart) { $('lThumb').src = u; $('lThumb').hidden = false; }
   S.labelCanvas = toCanvas(im, 2400);
+  const crop = labelCrop(S.labelCanvas);
   st('lSt', fromPart ? 'Suche Etikett im Teil-Foto …' : 'Lese Barcode …'); $('lSt').classList.add('busy');
   const msgs = [];
-  const ean = await decodeEAN(im).catch(() => null);
+  let ean = await decodeEAN(im).catch(() => null);
+  if (!ean && crop) ean = await decodeEAN(crop).catch(() => null);
   if (ean) { setEan(ean, true); msgs.push('Barcode gescannt'); }
   if (!fromPart) {
-    st('lSt', (msgs.length ? msgs.join(' · ') + ' · ' : '') + 'Lese Artikelnummer … (beim ersten Mal etwas länger)'); $('lSt').classList.add('busy');
+    st('lSt', (msgs.length ? msgs.join(' · ') + ' · ' : '') + 'Lese Text vom Etikett … (beim ersten Mal etwas länger)'); $('lSt').classList.add('busy');
     try {
-      const r = await readArtNr(S.labelCanvas, ean || '');
+      const r = await readArtNr(S.labelCanvas, ean, crop);
       if (r.nr) { setArt(r.nr, true); msgs.push('Artikelnummer gelesen'); }
-      if (!ean) { // EAN-Ziffern im Klartext unter dem Strichcode suchen
-        const t = r.text.replace(/(\d)[ \t]+(?=\d)/g, '$1'), hit = (t.match(/\d{13}|\d{8}/g) || []).find(X.eanValid);
-        if (hit) { setEan(hit, true); msgs.push('EAN aus den Ziffern gelesen'); }
-      }
-    }
-    catch (e) { msgs.push('Texterkennung nicht verfügbar'); }
+      if (!ean && r.ean) { setEan(r.ean, true); msgs.push('EAN aus den Ziffern gelesen'); }
+    } catch (e) { msgs.push('Texterkennung nicht verfügbar'); }
   }
   $('lSt').classList.remove('busy');
-  if (msgs.length) st('lSt', msgs.join(' · ') + ' – bitte kurz prüfen.', msgs.some(m => /gescannt|gelesen/.test(m)) ? 'ok' : 'warn');
-  else st('lSt', fromPart ? '' : 'Nichts erkannt – bitte Felder ausfüllen oder näher und gerade fotografieren.', 'warn');
-  if (!$('iArt').value && !fromPart) st('lSt', $('lSt').textContent + ' Artikelnummer bitte eintippen.', 'warn');
+  const miss = [];
+  if (!$('iArt').value.trim() && !fromPart) miss.push('Artikelnummer');
+  if (!$('iEan').value.trim() && !fromPart) miss.push('EAN');
+  let txt = msgs.length ? msgs.join(' · ') + ' – bitte kurz prüfen.' : '';
+  if (miss.length) txt += (txt ? ' ' : '') + miss.join(' und ') + ' nicht erkannt – bitte eintippen oder Etikett näher und gerade fotografieren.';
+  if (txt) st('lSt', txt, miss.length ? 'warn' : 'ok');
   ready();
 }
 $('fLabel').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) readLabel(f).catch(err => { $('lSt').classList.remove('busy'); st('lSt', 'Fehler: ' + err.message, 'bad'); }); });
@@ -296,37 +302,72 @@ function ready() {
   const ean = $('iEan').value.replace(/\s/g, ''), art = $('iArt').value.trim();
   const eanOk = !ean || X.eanValid(ean), idOk = (ean && eanOk) || art, miss = [];
   if (!idOk) miss.push(ean && !eanOk ? 'EAN ungültig' : 'EAN oder Artikelnummer fehlt');
-  if (!S.part) miss.push('Teil-Foto fehlt');
+  if (!S.part && !S.edit) miss.push('Teil-Foto fehlt');
   if (!me) miss.push('nicht angemeldet');
   $('bRel').disabled = miss.length > 0;
-  st('relSt', miss.length ? 'Noch nicht bereit: ' + miss.join(', ') + '.' : 'Alles bereit' + (ean && items.some(i => i.ean === ean) ? ' – Achtung, EAN ist schon in der Liste.' : '.'), miss.length ? '' : 'ok');
+  const dup = ean && items.some(i => i.ean === ean && (!S.edit || i.id !== S.edit.id));
+  st('relSt', miss.length ? 'Noch nicht bereit: ' + miss.join(', ') + '.' : 'Alles bereit' + (dup ? ' – Achtung, EAN ist schon in der Liste.' : '.') + (!ean && art ? ' Ohne EAN gibt es keinen Barcode.' : ''), miss.length ? '' : (dup || !ean ? 'warn' : 'ok'));
+}
+let pending = null;
+async function buildFinal() {
+  if (!S.part) return null;
+  const A = S.part.F.area, r = S.rect;
+  const rr = { u0: A.u0 + r.x0, u1: A.u0 + r.x1, v0: A.v0 + r.y0, v1: A.v0 + r.y1 };
+  const wmm = rr.u1 - rr.u0, hmm = rr.v1 - rr.v0, p = Math.min(10, Math.sqrt(6e6 / (wmm * hmm)));
+  const hiImg = V.warp(S.part.fp, S.part.F.H, rr, p);
+  const f = S.part.fine;
+  if (!bgOff && f) V.whiten(hiImg, { u0: r.x0 - f.reg.u0, v0: r.y0 - f.reg.v0 }, p, V.maskSampler(f.seg));
+  const blob = await blobOf(bmpCanvas(hiImg), 'image/jpeg', 0.88);
+  return { blob, wmm: Math.round(wmm * 10) / 10, hmm: Math.round(hmm * 10) / 10 };
 }
 $('bRel').onclick = async () => {
   const b = $('bRel'); b.disabled = true; b.classList.add('busy');
   try {
-    const A = S.part.F.area, r = S.rect;
-    const rr = { u0: A.u0 + r.x0, u1: A.u0 + r.x1, v0: A.v0 + r.y0, v1: A.v0 + r.y1 };
-    const wmm = rr.u1 - rr.u0, hmm = rr.v1 - rr.v0, p = Math.min(10, Math.sqrt(6e6 / (wmm * hmm)));
-    const hiImg = V.warp(S.part.fp, S.part.F.H, rr, p);
-    const f = S.part.fine;
-    if (!bgOff && f) V.whiten(hiImg, { u0: r.x0 - f.reg.u0, v0: r.y0 - f.reg.v0 }, p, V.maskSampler(f.seg));
-    const blob = await blobOf(bmpCanvas(hiImg), 'image/jpeg', 0.88);
-    const path = new Date().toISOString().slice(0, 10) + '/' + (crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random().toString(36).slice(2)) + '.jpg';
-    const up = await sb.storage.from(CFG.bucket).upload(path, blob, { contentType: 'image/jpeg' });
-    if (up.error) throw up.error;
-    const ean = $('iEan').value.replace(/\s/g, '');
-    const ins = await sb.from(CFG.table).insert({ ean: X.eanValid(ean) ? ean : null, artnr: $('iArt').value.trim().slice(0, 80) || null, wmm: Math.round(wmm * 10) / 10, hmm: Math.round(hmm * 10) / 10, img: path, created_by_email: me.email });
-    if (ins.error) { await sb.storage.from(CFG.bucket).remove([path]); throw ins.error; }
-    toast('Freigegeben ✓ (' + ($('iArt').value.trim() || ean) + ')');
-    reset(); loadList();
-  } catch (e) {
-    st('relSt', 'Speichern fehlgeschlagen: ' + (e.message || e), 'bad');
-    b.disabled = false;
-  }
-  b.classList.remove('busy');
+    const fin = await buildFinal();
+    const ean = $('iEan').value.replace(/\s/g, ''), art = $('iArt').value.trim().slice(0, 80);
+    pending = { fin, ean: X.eanValid(ean) ? ean : null, artnr: art || null };
+    const img = $('pvImg'); if (img.dataset.u) URL.revokeObjectURL(img.dataset.u);
+    if (fin) { img.dataset.u = URL.createObjectURL(fin.blob); img.src = img.dataset.u; }
+    else { img.dataset.u = ''; img.src = urls[S.edit.img] || ''; }
+    $('pvArt').textContent = pending.artnr || '–';
+    const pb = $('pvBar'); pb.textContent = '';
+    if (pending.ean) pb.append(barcodeCanvas(pending.ean).c); else pb.textContent = 'kein Barcode (EAN fehlt)';
+    const wm = fin ? fin.wmm : S.edit.wmm, hm = fin ? fin.hmm : S.edit.hmm;
+    $('pvSize').textContent = fmt(wm) + ' × ' + fmt(hm) + ' mm';
+    st('pvSt', pending.ean ? '' : 'Ohne EAN steht in der Liste kein Barcode.', pending.ean ? '' : 'warn');
+    $('pvOk').textContent = S.edit ? 'Bestätigen – Änderung speichern' : 'Bestätigen – in die Liste';
+    $('pv').classList.add('on');
+  } catch (e) { st('relSt', 'Vorschau fehlgeschlagen: ' + (e.message || e), 'bad'); }
+  b.classList.remove('busy'); ready();
+};
+$('pvBack').onclick = () => $('pv').classList.remove('on');
+$('pv').addEventListener('click', e => { if (e.target === $('pv')) $('pv').classList.remove('on'); });
+$('pvOk').onclick = async () => {
+  const b = $('pvOk'); b.disabled = true; b.classList.add('busy');
+  try {
+    const row = { ean: pending.ean, artnr: pending.artnr };
+    let path = null;
+    if (pending.fin) {
+      path = new Date().toISOString().slice(0, 10) + '/' + (crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random().toString(36).slice(2)) + '.jpg';
+      const up = await sb.storage.from(CFG.bucket).upload(path, pending.fin.blob, { contentType: 'image/jpeg' });
+      if (up.error) throw up.error;
+      Object.assign(row, { img: path, wmm: pending.fin.wmm, hmm: pending.fin.hmm });
+    }
+    let res;
+    if (S.edit) res = await sb.from(CFG.table).update(row).eq('id', S.edit.id);
+    else res = await sb.from(CFG.table).insert({ ...row, created_by_email: me.email });
+    if (res.error) { if (path) await sb.storage.from(CFG.bucket).remove([path]); throw res.error; }
+    if (S.edit && path && S.edit.img) sb.storage.from(CFG.bucket).remove([S.edit.img]).catch(() => {});
+    toast((S.edit ? 'Gespeichert ✓ (' : 'In der Liste ✓ (') + (pending.artnr || pending.ean || '') + ')');
+    $('pv').classList.remove('on');
+    const wasEdit = !!S.edit;
+    reset(); await loadList();
+    if (wasEdit) tab('list');
+  } catch (e) { st('pvSt', 'Speichern fehlgeschlagen: ' + (e.message || e), 'bad'); }
+  b.disabled = false; b.classList.remove('busy');
 };
 function reset() {
-  setErase(false); S.labelCanvas = null; S.part = null; S.rect = null; S.eanAuto = S.artAuto = false;
+  setErase(false); S.edit = null; $('editBar').hidden = true; S.labelCanvas = null; S.part = null; S.rect = null; S.eanAuto = S.artAuto = false;
   $('iEan').value = ''; $('iArt').value = ''; $('lThumb').hidden = true; $('edWrap').hidden = true;
   st('lSt', ''); st('pSt', ''); st('eanSt', ''); ready(); window.scrollTo(0, 0);
 }
@@ -386,6 +427,7 @@ async function render() {
     const b = tr.insertCell();
     if (it.ean && X.eanValid(it.ean)) { const bc = barcodeCanvas(it.ean); bc.c.style.width = Math.min(150, bc.wmm * sc * 1.4) + 'px'; bc.c.style.height = 'auto'; bc.c.style.display = 'block'; b.append(bc.c); }
     const c = tr.insertCell(); c.textContent = it.artnr || '–';
+    const eb = document.createElement('button'); eb.className = 'mini'; eb.textContent = 'Bearbeiten'; c.append(document.createElement('br'), eb);
     const f = tr.insertCell(); f.className = 'n'; f.textContent = dt(it.created_at);
     tr.onclick = () => openEdit(it); tr.onkeydown = ev => { if (ev.key === 'Enter') openEdit(it); };
   });
@@ -399,6 +441,13 @@ function openEdit(it) {
   editing = it; $('mImg').src = urls[it.img] || ''; $('mArt').value = it.artnr || ''; $('mEan').value = it.ean || ''; st('mSt', '');
   $('mDel').textContent = 'Löschen'; $('mDel').dataset.c = ''; $('mod').classList.add('on');
 }
+$('mRedo').onclick = () => {
+  const it = editing; closeEdit(); reset();
+  S.edit = it; $('editName').textContent = it.artnr || it.ean || 'Artikel';
+  $('editBar').hidden = false;
+  $('iArt').value = it.artnr || ''; $('iEan').value = it.ean || ''; checkEan();
+  tab('cap'); ready();
+};
 const closeEdit = () => { $('mod').classList.remove('on'); editing = null; };
 $('mCancel').onclick = closeEdit; $('mod').addEventListener('click', e => { if (e.target === $('mod')) closeEdit(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && editing) closeEdit(); });

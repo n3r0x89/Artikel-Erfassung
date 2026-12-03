@@ -46,6 +46,13 @@ input[type=text],input[type=password],input[type=search],input[type=number]{widt
 .ed canvas{display:block;width:100%;height:auto;border-radius:6px;background:#fff}
 .size{font:600 28px "Space Grotesk",sans-serif;margin-top:10px}.size small{font:500 14px Inter,sans-serif;color:var(--mut)}
 .btn[aria-pressed=true]{background:var(--co);color:#fff}
+.mini{margin-top:8px;font:600 13px Inter,sans-serif;color:var(--co2);background:transparent;border:1px solid var(--line);border-radius:6px;padding:6px 10px;min-height:34px;cursor:pointer}
+.editbar{background:var(--zone);border-left:4px solid var(--co);padding:10px 12px;border-radius:6px;font-size:14px;margin-bottom:8px}
+.pvgrid{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:14px;align-items:start}
+@media(max-width:420px){.pvgrid{grid-template-columns:minmax(0,1fr)}}
+.pvimg{background:#fff;border-radius:8px;padding:8px;border:1px solid var(--line)}.pvimg img{display:block;max-width:100%;max-height:46vh;margin:0 auto}
+.pvl{font-size:12px;color:var(--mut);font-weight:600;margin-top:8px}.pvv{font:600 20px "Space Grotesk",sans-serif}
+#pvBar canvas{max-width:min(100%,220px);height:auto;display:block;background:#fff;border-radius:4px}
 .chk{display:inline-flex;align-items:center;gap:8px;font-size:15px;font-weight:500;color:var(--ink);min-height:44px;margin:0;cursor:pointer}.chk input{width:22px;height:22px;accent-color:var(--co)}
 .file{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
 details{border:1px solid var(--line);border-radius:10px;padding:12px 14px}summary{font-weight:600;cursor:pointer;min-height:28px}
@@ -129,8 +136,9 @@ table.xl{border-collapse:collapse;font-size:13px;min-width:100%}
   </div></div>
 
   <div class="step"><header><b>3</b><h2>Prüfen und freigeben</h2></header><div class="body">
+    <div class="editbar" id="editBar" hidden>Du bearbeitest <b id="editName"></b>. Neue Fotos sind freiwillig – ohne neues Teil-Foto bleibt das alte Bild.</div>
     <div class="st" id="relSt">Noch nicht bereit: Etikett-Daten und Teil-Foto fehlen.</div>
-    <button class="btn wide" id="bRel" disabled style="margin-top:8px">Freigeben und in Liste übernehmen</button>
+    <button class="btn wide" id="bRel" disabled style="margin-top:8px">Vorschau ansehen</button>
     <button class="btn sec wide" id="bReset" style="margin-top:8px">Neuen Artikel beginnen</button>
   </div></div>
 
@@ -158,6 +166,22 @@ table.xl{border-collapse:collapse;font-size:13px;min-width:100%}
 </section>
 </main>
 
+<div class="modal" id="pv"><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="pvTitle">
+  <h2 id="pvTitle" style="font-size:20px;margin-bottom:12px">Vorschau – passt alles?</h2>
+  <div class="pvgrid">
+    <div class="pvimg"><img id="pvImg" alt="Zugeschnittenes Teil"></div>
+    <div>
+      <div class="pvl">Artikelnummer</div><div class="pvv" id="pvArt"></div>
+      <div class="pvl">Barcode</div><div id="pvBar"></div>
+      <div class="pvl">Größe</div><div class="pvv" id="pvSize"></div>
+    </div>
+  </div>
+  <div class="st" id="pvSt"></div>
+  <div class="row" style="margin-top:14px">
+    <button class="btn" id="pvOk">Bestätigen – in die Liste</button>
+    <button class="btn sec" id="pvBack">Zurück</button>
+  </div>
+</div></div>
 <div class="modal" id="mod"><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="mTitle">
   <h2 id="mTitle" style="font-size:20px;margin-bottom:12px">Artikel bearbeiten</h2>
   <img id="mImg" alt="">
@@ -171,13 +195,16 @@ table.xl{border-collapse:collapse;font-size:13px;min-width:100%}
     <button class="btn sec" id="mCancel">Abbrechen</button>
     <button class="btn sec" id="mDel" style="margin-left:auto;color:var(--bad)">Löschen</button>
   </div>
+  <div class="row" style="margin-top:10px">
+    <button class="btn sec wide" id="mRedo">Fotos neu aufnehmen / Barcode nachscannen</button>
+  </div>
 </div></div>
 <div class="toast" id="toast"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"></script>
-<script src="config.js?v=2"></script>
-<script src="vision.js?v=2"></script>
-<script src="xlsx.js?v=2"></script>
-<script src="app.js?v=2"></script>
+<script src="config.js?v=3"></script>
+<script src="vision.js?v=3"></script>
+<script src="xlsx.js?v=3"></script>
+<script src="app.js?v=3"></script>
 </body>
 </html>
