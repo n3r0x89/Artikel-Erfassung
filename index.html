@@ -99,6 +99,9 @@ select{width:100%;font:16px Inter,sans-serif;padding:10px 12px;border-radius:8px
 .xl tr.pg td{background:transparent;border-left:0;border-right:0;padding:0;height:22px;position:relative}
 .xl tr.pg td::before{content:"";position:absolute;left:0;right:0;top:50%;border-top:2px dashed var(--co2)}
 .xl tr.pg td span{position:relative;background:var(--bg);color:var(--co2);font:600 12px Inter,sans-serif;padding:0 8px;margin-left:34px}
+.frow{display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--line);min-height:56px;padding:6px 0}
+.frow .fn{flex:1;font-weight:500;overflow-wrap:anywhere}.frow .fn small{color:var(--mut);font-weight:400;margin-left:6px}
+.frow .mini{margin:0}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -113,6 +116,7 @@ select{width:100%;font:16px Inter,sans-serif;padding:10px 12px;border-radius:8px
       <div id="menu" class="menu" role="menu" hidden>
         <div class="who" id="who"></div>
         <button id="bSet" role="menuitem">Einstellungen</button>
+        <button id="bFMan" role="menuitem">Ordner verwalten</button>
         <button id="bOut" role="menuitem" class="dng">Abmelden</button>
       </div>
     </div>
@@ -261,6 +265,12 @@ select{width:100%;font:16px Inter,sans-serif;padding:10px 12px;border-radius:8px
     <button class="btn sec wide" id="mRedo">Fotos neu aufnehmen / Barcode nachscannen</button>
   </div>
 </div></div>
+<div class="modal" id="fmg"><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="fmgTitle">
+  <h2 id="fmgTitle" style="font-size:20px;margin-bottom:4px">Ordner verwalten</h2>
+  <p class="hint" style="margin-bottom:8px">Beim Löschen landen die Artikel unter „Ohne Ordner“ – sie gehen nicht verloren.</p>
+  <div id="fmgList"></div>
+  <div class="row" style="margin-top:14px"><button class="btn sec" id="fmgNew">+ Neuer Ordner</button><button class="btn" id="fmgClose">Fertig</button></div>
+</div></div>
 <div class="modal" id="fm"><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="fmTitle">
   <h2 id="fmTitle" style="font-size:20px;margin-bottom:12px">Neuer Ordner</h2>
   <form id="fmForm"><label for="fmName">Name</label><input type="text" id="fmName" maxlength="60" autocomplete="off" placeholder="z. B. Schrauben, Kunde Müller, Lager 2">
@@ -270,9 +280,9 @@ select{width:100%;font:16px Inter,sans-serif;padding:10px 12px;border-radius:8px
 <div class="toast" id="toast"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"></script>
-<script src="config.js?v=9"></script>
-<script src="vision.js?v=9"></script>
-<script src="xlsx.js?v=9"></script>
-<script src="app.js?v=9"></script>
+<script src="config.js?v=10"></script>
+<script src="vision.js?v=10"></script>
+<script src="xlsx.js?v=10"></script>
+<script src="app.js?v=10"></script>
 </body>
 </html>

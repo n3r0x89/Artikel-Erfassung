@@ -487,18 +487,46 @@ function renderFolders() {
   const none = items.filter(i => !i.ordner_id).length;
   if (folders.length && (none || curF === 'none')) chip('none', 'Ohne Ordner', none);
   chip(null, '+ Neuer Ordner', undefined, 'add').onclick = () => openFolderModal(null);
+  if (folders.length) chip(null, '✎ Ordner verwalten', undefined, 'add').onclick = openManage;
   const isF = curF !== 'all' && curF !== 'none';
   $('factions').hidden = !isF;
   if (isF) { $('fName').textContent = 'Ordner „' + folderName(curF) + '“'; $('bFDel').dataset.c = ''; $('bFDel').textContent = 'Ordner löschen'; }
   const act = bar.querySelector('[aria-pressed=true]'); if (act) act.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
+// Ordner verwalten: alle Ordner mit Umbenennen / Löschen
+function openManage() { renderManage(); $('fmg').classList.add('on'); }
+function renderManage() {
+  const box = $('fmgList'); box.textContent = '';
+  if (!folders.length) { const p = document.createElement('p'); p.className = 'hint'; p.textContent = 'Noch keine Ordner.'; box.append(p); }
+  folders.forEach(f => {
+    const n = items.filter(i => i.ordner_id === f.id).length, row = document.createElement('div'); row.className = 'frow';
+    const nm = document.createElement('div'); nm.className = 'fn'; nm.textContent = '📁 ' + f.name; const sm = document.createElement('small'); sm.textContent = n + ' Artikel'; nm.append(sm);
+    const ren = document.createElement('button'); ren.className = 'mini'; ren.textContent = 'Umbenennen';
+    ren.onclick = () => { $('fmg').classList.remove('on'); fmBack = true; openFolderModal(f.id); };
+    const del = document.createElement('button'); del.className = 'mini'; del.style.color = 'var(--bad)'; del.textContent = 'Löschen';
+    del.onclick = async () => {
+      if (!del.dataset.c) { del.dataset.c = '1'; del.textContent = 'Wirklich?'; return; }
+      del.disabled = true;
+      const { error } = await sb.from('ordner').delete().eq('id', f.id);
+      if (error) { del.disabled = false; toast('Löschen fehlgeschlagen: ' + error.message); return; }
+      if (curF === f.id) setFolder('all');
+      toast('Ordner „' + f.name + '“ gelöscht' + (n ? ' – ' + n + ' Artikel unter „Ohne Ordner“' : ''));
+      await loadList(); renderManage();
+    };
+    row.append(nm, ren, del); box.append(row);
+  });
+}
+$('fmgClose').onclick = () => $('fmg').classList.remove('on');
+$('fmg').addEventListener('click', e => { if (e.target === $('fmg')) $('fmg').classList.remove('on'); });
+$('fmgNew').onclick = () => { $('fmg').classList.remove('on'); fmBack = true; openFolderModal(null); };
+let fmBack = false;
 let fmEdit = null;
 function openFolderModal(id) {
   fmEdit = id; $('fmTitle').textContent = id ? 'Ordner umbenennen' : 'Neuer Ordner';
   $('fmOk').textContent = id ? 'Speichern' : 'Anlegen'; $('fmName').value = id ? folderName(id) : ''; st('fmSt', '');
   $('fm').classList.add('on'); setTimeout(() => $('fmName').focus(), 50);
 }
-const closeFm = () => $('fm').classList.remove('on');
+const closeFm = () => { $('fm').classList.remove('on'); if (fmBack) { fmBack = false; openManage(); } };
 $('fmCancel').onclick = closeFm; $('fm').addEventListener('click', e => { if (e.target === $('fm')) closeFm(); });
 $('fmForm').addEventListener('submit', async e => {
   e.preventDefault();
@@ -511,7 +539,7 @@ $('fmForm').addEventListener('submit', async e => {
   b.disabled = false;
   if (res.error) return st('fmSt', 'Fehlgeschlagen: ' + res.error.message, 'bad');
   if (!fmEdit) { setFolder(res.data.id); $('relF').dataset.touched = ''; }
-  closeFm(); toast(fmEdit ? 'Ordner umbenannt' : 'Ordner „' + name + '“ angelegt'); await loadList();
+  toast(fmEdit ? 'Ordner umbenannt' : 'Ordner „' + name + '“ angelegt'); await loadList(); closeFm();
 });
 $('bFRen').onclick = () => openFolderModal(curF);
 $('bFDel').onclick = async () => {
@@ -640,6 +668,7 @@ $('bMenu').onclick = e => { e.stopPropagation(); menu($('menu').hidden); };
 document.addEventListener('click', e => { if (!$('menu').hidden && !e.target.closest('.mnu')) menu(false); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('menu').hidden) { menu(false); $('bMenu').focus(); } });
 $('bSet').onclick = () => { menu(false); openSettings(false); };
+$('bFMan').onclick = () => { menu(false); if (!foldersOk) { tab('list'); return; } openManage(); };
 const sizeTxt = it => fmt(it.wmm) + ' × ' + fmt(it.hmm) + ' mm';
 function textOf(k, it) {
   return k === 'art' ? it.artnr || '' : k === 'ean' ? it.ean || '' : k === 'extra' ? it.extra || '' : k === 'size' ? sizeTxt(it) : k === 'date' ? dt(it.created_at) : k === 'by' ? it.created_by_name || it.created_by_email || '' : k === 'mod' ? (it.updated_at ? (it.updated_by_name || '?') + ', ' + dt(it.updated_at) : '') : '';
