@@ -167,9 +167,8 @@ select{width:100%;font:16px Inter,sans-serif;padding:10px 12px;border-radius:8px
 <section id="cap" hidden>
   <div class="step"><header><b>1</b><h2>Etikett fotografieren</h2></header><div class="body">
     <div class="row">
-      <button class="btn" id="bCamLabel" type="button">Barcode scannen</button>
-      <label class="lnk" for="fLabel">oder Foto wählen</label>
-      <input class="file" type="file" id="fLabel" accept="image/*">
+      <label class="btn" for="fLabel">Etikett-Foto aufnehmen</label>
+      <input class="file" type="file" id="fLabel" accept="image/*" capture="environment">
       <img id="lThumb" class="thumb" alt="Etikett" hidden>
     </div>
     <div class="st" id="lSt"></div>
@@ -318,7 +317,6 @@ select{width:100%;font:16px Inter,sans-serif;padding:10px 12px;border-radius:8px
 <div class="cam" id="cam" hidden role="dialog" aria-modal="true" aria-label="Kamera">
   <video id="camV" playsinline muted autoplay></video>
   <div class="camshade" id="camShade"></div>
-  <div class="camband" id="camBand" hidden><i></i></div>
   <div class="camframe" id="camFrame" hidden></div>
   <div class="camtop"><span id="camTitle">Kamera</span><button id="camX" class="camx" aria-label="Schließen">✕</button></div>
   <div class="cammsg" id="camMsg"></div>
@@ -331,9 +329,9 @@ select{width:100%;font:16px Inter,sans-serif;padding:10px 12px;border-radius:8px
 <div class="toast" id="toast"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"></script>
-<script src="config.js?v=12"></script>
-<script src="vision.js?v=12"></script>
-<script src="xlsx.js?v=12"></script>
-<script src="app.js?v=12"></script>
+<script src="config.js?v=13"></script>
+<script src="vision.js?v=13"></script>
+<script src="xlsx.js?v=13"></script>
+<script src="app.js?v=13"></script>
 </body>
 </html>
