@@ -8,7 +8,9 @@ Handy-Web-App: Artikel mit Etikett fotografieren, Teil auf dem Messblatt maßget
 1. **Etikett fotografieren** – EAN wird per Barcode-Scanner gelesen, die Artikelnummer per Texterkennung (beides vor dem Freigeben korrigierbar).
 2. **Teil auf das Messblatt legen und fotografieren** – alle 4 Ecken-Marker müssen im Bild sein. Die App entzerrt das Foto, findet das Teil, schneidet es zu und entfernt den Hintergrund.
 3. **Freigeben** – landet in der gemeinsamen Liste.
-4. **Liste & Excel** – Vorschau, Bearbeiten/Löschen, Excel-Download.
+4. **Liste & Excel** – Vorschau, Bearbeiten/Löschen, Excel herunterladen oder direkt teilen (Mail, WhatsApp …).
+
+Welche Spalten in Liste und Excel stehen (Bild, Barcode, Artikelnummer, EAN, eigenes Feld, Maße, Erfasst am, Erfasst von), wird beim ersten Start abgefragt und ist unter „Einstellungen“ änderbar (je Gerät gespeichert).
 
 Messblatt: `Messblatt A4.pdf` mit 100 % („Tatsächliche Größe“) drucken. Den 100-mm-Kontrollbalken nachmessen; Abweichungen in der App unter „Druck-Korrektur“ eintragen.
 

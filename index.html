@@ -20,7 +20,7 @@
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
 h1,h2{font-family:"Space Grotesk",Inter,sans-serif;font-weight:600;margin:0;line-height:1.1}
 .strip{background:var(--co);color:#fff;padding:14px max(4vw,14px) 0;position:sticky;top:0;z-index:5}
-.strip{position:sticky}.strip h1{font-size:22px}.out{position:absolute;top:12px;right:max(4vw,14px);background:transparent;border:1px solid rgba(255,255,255,.5);color:#fff;border-radius:6px;font:500 13px Inter,sans-serif;padding:6px 10px;min-height:34px;cursor:pointer}
+.strip{position:sticky}.strip h1{font-size:22px}.hbtns{display:flex;gap:6px;margin-top:8px}.out{background:transparent;border:1px solid rgba(255,255,255,.5);color:#fff;border-radius:6px;font:500 13px Inter,sans-serif;padding:6px 10px;min-height:34px;cursor:pointer}
 a.btn{text-decoration:none}.strip .sub{font-size:13px;opacity:.85;margin-top:2px}
 .tabs{display:flex;gap:4px;margin-top:12px}
 .tabs button{flex:1;background:transparent;color:#fff;border:0;border-bottom:3px solid transparent;font:600 15px Inter,sans-serif;padding:10px 6px;min-height:44px;cursor:pointer;opacity:.8}
@@ -47,6 +47,7 @@ input[type=text],input[type=password],input[type=search],input[type=number]{widt
 .size{font:600 28px "Space Grotesk",sans-serif;margin-top:10px}.size small{font:500 14px Inter,sans-serif;color:var(--mut)}
 .btn[aria-pressed=true]{background:var(--co);color:#fff}
 .mini{margin-top:8px;font:600 13px Inter,sans-serif;color:var(--co2);background:transparent;border:1px solid var(--line);border-radius:6px;padding:6px 10px;min-height:34px;cursor:pointer}
+.setlist label.chk{display:flex;width:100%;border-bottom:1px solid var(--line);min-height:48px}
 .editbar{background:var(--zone);border-left:4px solid var(--co);padding:10px 12px;border-radius:6px;font-size:14px;margin-bottom:8px}
 .pvgrid{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:14px;align-items:start}
 @media(max-width:420px){.pvgrid{grid-template-columns:minmax(0,1fr)}}
@@ -81,7 +82,7 @@ table.xl{border-collapse:collapse;font-size:13px;min-width:100%}
 <div class="strip">
   <h1>Artikel-Erfassung</h1>
   <div class="sub" id="sub">Etikett + Teil fotografieren, maßgetreu in die Excel-Liste</div>
-  <button id="bOut" class="out" hidden>Abmelden</button>
+  <div class="hbtns"><button id="bSet" class="out" hidden>Einstellungen</button><button id="bOut" class="out" hidden>Abmelden</button></div>
   <div class="tabs" role="tablist" id="tabs" hidden>
     <button role="tab" id="tCap" aria-selected="true">Erfassen</button>
     <button role="tab" id="tList" aria-selected="false">Liste &amp; Excel <span id="cnt"></span></button>
@@ -113,6 +114,7 @@ table.xl{border-collapse:collapse;font-size:13px;min-width:100%}
     <div class="fields">
       <div><label for="iArt">Artikelnummer</label><input type="text" id="iArt" autocomplete="off" placeholder="vom Etikett"></div>
       <div><label for="iEan">EAN (Barcode)</label><input type="text" id="iEan" inputmode="numeric" autocomplete="off" placeholder="13 oder 8 Ziffern"><div class="st" id="eanSt" style="margin-top:4px"></div></div>
+      <div id="extraWrap" hidden><label for="iExtra" id="iExtraL">Eigenes Feld</label><input type="text" id="iExtra" autocomplete="off"></div>
     </div>
   </div></div>
 
@@ -160,16 +162,24 @@ table.xl{border-collapse:collapse;font-size:13px;min-width:100%}
   <div class="toolbar">
     <div><label for="iQ">Suchen</label><input type="search" id="iQ" placeholder="Artikelnummer oder EAN"></div>
     <button class="btn" id="bXl" disabled>Excel herunterladen</button>
+    <button class="btn sec" id="bShare" disabled>Excel teilen</button>
   </div>
   <p class="hint" id="xlNote">Vorschau der Excel-Datei. Bilder in der Vorschau verkleinert, in Excel 1:1 (beim Drucken mit 100 %). Zeile antippen zum Bearbeiten.</p>
   <div class="xlw"><table class="xl" id="tbl">
-    <thead><tr><th></th><th>A</th><th>B</th><th>C</th><th>D</th></tr>
-    <tr><th class="rn">1</th><th>Bild (maßstäblich)</th><th>Barcode</th><th>Artikelnummer</th><th>Erfasst am</th></tr></thead>
-    <tbody id="tb"><tr><td colspan="5" class="empty" id="emptyMsg">Liste wird geladen …</td></tr></tbody>
+    <thead id="th"></thead>
+    <tbody id="tb"><tr><td colspan="9" class="empty" id="emptyMsg">Liste wird geladen …</td></tr></tbody>
   </table></div>
 </section>
 </main>
 
+<div class="modal" id="setm"><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="setTitle">
+  <h2 id="setTitle" style="font-size:20px;margin-bottom:6px">Was soll in der Liste stehen?</h2>
+  <p class="hint" style="margin-bottom:10px">Gilt für die Vorschau und die Excel-Datei. Später jederzeit unter „Einstellungen“ änderbar.</p>
+  <div id="setList" class="setlist"></div>
+  <div id="setExtraWrap" style="margin-top:10px"><label for="setExtra">Name für das eigene Feld</label><input type="text" id="setExtra" maxlength="40" placeholder="z. B. Lagerort, Bemerkung, Lieferant"></div>
+  <div class="st" id="setSt"></div>
+  <div class="row" style="margin-top:14px"><button class="btn" id="setOk">Speichern</button><button class="btn sec" id="setCancel">Abbrechen</button></div>
+</div></div>
 <div class="modal" id="pv"><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="pvTitle">
   <h2 id="pvTitle" style="font-size:20px;margin-bottom:12px">Vorschau – passt alles?</h2>
   <div class="pvgrid">
@@ -177,6 +187,7 @@ table.xl{border-collapse:collapse;font-size:13px;min-width:100%}
     <div>
       <div class="pvl">Artikelnummer</div><div class="pvv" id="pvArt"></div>
       <div class="pvl">Barcode</div><div id="pvBar"></div>
+      <div class="pvl" id="pvExtraL" hidden>Eigenes Feld</div><div class="pvv" id="pvExtra" hidden></div>
       <div class="pvl">Größe</div><div class="pvv" id="pvSize"></div>
     </div>
   </div>
@@ -192,6 +203,7 @@ table.xl{border-collapse:collapse;font-size:13px;min-width:100%}
   <div class="fields" style="grid-template-columns:minmax(0,1fr)">
     <div><label for="mArt">Artikelnummer</label><input type="text" id="mArt"></div>
     <div><label for="mEan">EAN</label><input type="text" id="mEan" inputmode="numeric"></div>
+    <div id="mExtraWrap" hidden><label for="mExtra" id="mExtraL">Eigenes Feld</label><input type="text" id="mExtra"></div>
   </div>
   <div class="st" id="mSt"></div>
   <div class="row" style="margin-top:12px">
@@ -206,9 +218,9 @@ table.xl{border-collapse:collapse;font-size:13px;min-width:100%}
 <div class="toast" id="toast"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"></script>
-<script src="config.js?v=4"></script>
-<script src="vision.js?v=4"></script>
-<script src="xlsx.js?v=4"></script>
-<script src="app.js?v=4"></script>
+<script src="config.js?v=6"></script>
+<script src="vision.js?v=6"></script>
+<script src="xlsx.js?v=6"></script>
+<script src="app.js?v=6"></script>
 </body>
 </html>

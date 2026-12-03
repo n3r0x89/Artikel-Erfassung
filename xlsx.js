@@ -62,18 +62,19 @@ const X = (() => {
   const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])).replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, '');
   const colName = i => String.fromCharCode(65 + i);
   const EMU_MM = 36000;
-  // rows: [{img:{data,ext,wmm,hmm}, bar:{data,ext,wmm,hmm}, cells:[...Textwerte ab Spalte C]}]
-  function build(rows, headers, extraWidths) {
+  // cols: [{h:'Überschrift', type:'img'|'text', w?:Zeichenbreite}]
+  // rows: [[Zellwert je Spalte]] – Bildzelle: {data,ext,wmm,hmm} oder null, Textzelle: String/Zahl
+  function build(rows, cols) {
     const files = [], media = [];
-    let maxImgW = 30, maxBarW = 20;
-    for (const r of rows) { if (r.img) maxImgW = Math.max(maxImgW, r.img.wmm); if (r.bar) maxBarW = Math.max(maxBarW, r.bar.wmm); }
     const wChars = mm => Math.min(255, Math.ceil((mm * 96 / 25.4 + 14) / 7));
-    const widths = [wChars(maxImgW), wChars(maxBarW), ...(extraWidths || [])].slice(0, headers.length);
-    while (widths.length < headers.length) widths.push(16);
+    const widths = cols.map((c, j) => {
+      if (c.type === 'img') { let m = 20; for (const r of rows) if (r[j]) m = Math.max(m, r[j].wmm); return wChars(m); }
+      return c.w || 16;
+    });
     let sheet = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">';
     sheet += '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>';
     sheet += '<sheetFormatPr defaultRowHeight="15"/><cols>' + widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('') + '</cols><sheetData>';
-    sheet += '<row r="1" ht="20" customHeight="1">' + headers.map((h, i) => `<c r="${colName(i)}1" t="inlineStr" s="1"><is><t>${esc(h)}</t></is></c>`).join('') + '</row>';
+    sheet += '<row r="1" ht="20" customHeight="1">' + cols.map((c, i) => `<c r="${colName(i)}1" t="inlineStr" s="1"><is><t>${esc(c.h)}</t></is></c>`).join('') + '</row>';
     let drawing = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">';
     let pid = 1;
     const pad = 2 * EMU_MM; // 2 mm Abstand zur Zellkante
@@ -86,17 +87,17 @@ const X = (() => {
         `<xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${Math.round(im.wmm * EMU_MM)}" cy="${Math.round(im.hmm * EMU_MM)}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:oneCellAnchor>`;
     };
     rows.forEach((r, i) => {
-      const rn = i + 2, hmm = Math.max(r.img ? r.img.hmm : 0, r.bar ? r.bar.hmm : 0, 6) + 4;
-      const ht = Math.min(409, hmm * 72 / 25.4);
-      sheet += `<row r="${rn}" ht="${ht.toFixed(2)}" customHeight="1"><c r="A${rn}" s="2"/><c r="B${rn}" s="2"/>`;
-      r.cells.forEach((v, j) => {
-        const ref = colName(j + 2) + rn;
-        if (typeof v === 'number') sheet += `<c r="${ref}" s="2"><v>${v}</v></c>`;
+      const rn = i + 2;
+      let hmm = 6; cols.forEach((c, j) => { if (c.type === 'img' && r[j]) hmm = Math.max(hmm, r[j].hmm); });
+      const ht = Math.min(409, Math.max(20, (hmm + 4) * 72 / 25.4));
+      sheet += `<row r="${rn}" ht="${ht.toFixed(2)}" customHeight="1">`;
+      cols.forEach((c, j) => {
+        const ref = colName(j) + rn, v = r[j];
+        if (c.type === 'img') { sheet += `<c r="${ref}" s="2"/>`; if (v) anchor(j, i + 1, v); }
+        else if (typeof v === 'number') sheet += `<c r="${ref}" s="2"><v>${v}</v></c>`;
         else sheet += `<c r="${ref}" t="inlineStr" s="2"><is><t>${esc(v)}</t></is></c>`;
       });
       sheet += '</row>';
-      if (r.img) anchor(0, i + 1, r.img);
-      if (r.bar) anchor(1, i + 1, r.bar);
     });
     sheet += '</sheetData><pageMargins left="0.4" right="0.4" top="0.5" bottom="0.5" header="0.3" footer="0.3"/><pageSetup paperSize="9" scale="100" orientation="portrait"/>';
     if (media.length) sheet += '<drawing r:id="rId1"/>';

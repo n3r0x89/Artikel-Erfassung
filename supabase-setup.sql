@@ -10,8 +10,12 @@ create table if not exists public.artikel (
   hmm real not null,
   img text not null,
   created_by uuid default auth.uid(),
-  created_by_email text
+  created_by_email text,
+  extra text
 );
+
+-- Für bestehende Installationen: Spalte für das eigene Feld nachrüsten
+alter table public.artikel add column if not exists extra text;
 
 alter table public.artikel enable row level security;
 
