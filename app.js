@@ -211,6 +211,29 @@ async function readLabel(file, fromPart, opt) {
 }
 $('fLabel').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) readLabel(f).catch(err => { $('lSt').classList.remove('busy'); st('lSt', 'Fehler: ' + err.message, 'bad'); }); });
 
+// ---------- Ansichtsfoto ohne Messblatt (nicht maßstäblich, klein in der Liste) ----------
+const FREE_MM = 35; // längere Seite in Excel
+const NM = 'nicht maßstäblich';
+let freeMode = false;
+function setFree(on) {
+  freeMode = on; $('cFree').checked = on;
+  $('partTitle').textContent = on ? 'Ansichtsfoto vom Teil' : 'Teil auf dem Messblatt fotografieren';
+  $('partHint').textContent = on ? 'Teil einfach fotografieren – ohne Messblatt. Das Foto steht nur zur Orientierung in der Liste.' : 'Alle 4 Ecken-Marker müssen im Bild sein. Möglichst senkrecht von oben, ohne harte Schatten.';
+  S.part = null; S.free = null; $('edWrap').hidden = true; $('freeWrap').hidden = true; st('pSt', ''); ready();
+}
+$('cFree').addEventListener('change', () => setFree($('cFree').checked));
+async function readFree(file) {
+  const { im, u } = await loadImg(file);
+  try {
+    const c = toCanvas(im, 1200), r = c.width / c.height;
+    const wmm = r >= 1 ? FREE_MM : FREE_MM * r, hmm = r >= 1 ? FREE_MM / r : FREE_MM;
+    S.free = { blob: await blobOf(c, 'image/jpeg', 0.85), wmm: Math.round(wmm * 10) / 10, hmm: Math.round(hmm * 10) / 10 };
+    const img = $('freeImg'); if (img.dataset.u) URL.revokeObjectURL(img.dataset.u); img.dataset.u = URL.createObjectURL(S.free.blob); img.src = img.dataset.u;
+    $('freeWrap').hidden = false; st('pSt', 'Ansichtsfoto übernommen.', 'ok'); ready();
+    if (!$('iEan').value) readLabel(file, true).catch(() => {});
+  } finally { URL.revokeObjectURL(u); }
+}
+
 // ---------- Teil-Foto ----------
 const LP = 4;
 let bgOff = ls.get('bgOff') === '1';
@@ -237,7 +260,7 @@ async function readPart(file) {
     if (!$('iEan').value) readLabel(file, true).catch(() => {});
   } finally { URL.revokeObjectURL(u); }
 }
-$('fPart').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) readPart(f).catch(err => { $('pSt').classList.remove('busy'); st('pSt', 'Fehler: ' + err.message, 'bad'); }); });
+$('fPart').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f && freeMode) { readFree(f).catch(err => st('pSt', 'Fehler: ' + err.message, 'bad')); return; } if (f) readPart(f).catch(err => { $('pSt').classList.remove('busy'); st('pSt', 'Fehler: ' + err.message, 'bad'); }); });
 $('cBg').checked = !bgOff;
 $('cBg').addEventListener('change', () => { bgOff = !$('cBg').checked; ls.set('bgOff', bgOff ? '1' : '0'); draw(); });
 $('bAuto').onclick = () => { if (S.part) { if (S.part.seg) refine(S.part.seg.box); S.rect = { ...S.part.auto }; setErase(false); draw(); } };
@@ -358,7 +381,7 @@ function ready() {
   const ean = $('iEan').value.replace(/\s/g, ''), art = $('iArt').value.trim();
   const eanOk = !ean || X.eanValid(ean), idOk = (ean && eanOk) || art, miss = [];
   if (!idOk) miss.push(ean && !eanOk ? 'EAN ungültig' : 'EAN oder Artikelnummer fehlt');
-  if (!S.part && !S.edit) miss.push('Teil-Foto fehlt');
+  if (!S.part && !S.free && !S.edit) miss.push('Teil-Foto fehlt');
   if (!me) miss.push('nicht angemeldet');
   $('bRel').disabled = miss.length > 0;
   const dup = ean && items.some(i => i.ean === ean && (!S.edit || i.id !== S.edit.id));
@@ -366,6 +389,7 @@ function ready() {
 }
 let pending = null;
 async function buildFinal() {
+  if (S.free) return { ...S.free, free: true };
   if (!S.part) return null;
   const A = S.part.F.area, r = S.rect;
   const rr = { u0: A.u0 + r.x0, u1: A.u0 + r.x1, v0: A.v0 + r.y0, v1: A.v0 + r.y1 };
@@ -389,8 +413,8 @@ $('bRel').onclick = async () => {
     $('pvArt').textContent = pending.artnr || '–';
     const pb = $('pvBar'); pb.textContent = '';
     if (pending.ean) pb.append(barcodeCanvas(pending.ean).c); else pb.textContent = 'kein Barcode (EAN fehlt)';
-    const wm = fin ? fin.wmm : S.edit.wmm, hm = fin ? fin.hmm : S.edit.hmm;
-    $('pvSize').textContent = fmt(wm) + ' × ' + fmt(hm) + ' mm';
+    const wm = fin ? fin.wmm : S.edit.wmm, hm = fin ? fin.hmm : S.edit.hmm, freeImg = fin ? !!fin.free : S.edit.massstab === false;
+    $('pvSize').textContent = freeImg ? 'Ansichtsfoto – ' + NM : fmt(wm) + ' × ' + fmt(hm) + ' mm';
     $('pvExtraL').hidden = $('pvExtra').hidden = extra === undefined; $('pvExtraL').textContent = extraName(); $('pvExtra').textContent = extra || '–';
     st('pvSt', pending.ean ? '' : 'Ohne EAN steht in der Liste kein Barcode.', pending.ean ? '' : 'warn');
     $('pvOk').textContent = S.edit ? 'Bestätigen – Änderung speichern' : 'Bestätigen – in die Liste';
@@ -412,6 +436,7 @@ $('pvOk').onclick = async () => {
       const up = await sb.storage.from(CFG.bucket).upload(path, pending.fin.blob, { contentType: 'image/jpeg' });
       if (up.error) throw up.error;
       Object.assign(row, { img: path, wmm: pending.fin.wmm, hmm: pending.fin.hmm });
+      if (pending.fin.free || (S.edit && S.edit.massstab === false)) row.massstab = !pending.fin.free;
     }
     const res = S.edit ? await dbSave(stamp(row), S.edit.id) : await dbSave({ ...row, created_by_email: me.email, created_by_name: myName || null });
     if (res.error) { if (path) await sb.storage.from(CFG.bucket).remove([path]); throw res.error; }
@@ -422,11 +447,12 @@ $('pvOk').onclick = async () => {
     reset(); if (wasEdit) $('relF').value = curF !== 'all' && curF !== 'none' ? curF : ''; await loadList();
     if (row.ordner_id && curF !== 'all' && curF !== row.ordner_id) { setFolder(row.ordner_id); }
     if (wasEdit) tab('list');
-  } catch (e) { const m = String(e.message || e); st('pvSt', /extra/.test(m) && /column|schema/i.test(m) ? 'Für das eigene Feld fehlt noch eine Spalte in Supabase – bitte das kurze SQL aus der Anleitung ausführen.' : 'Speichern fehlgeschlagen: ' + m, 'bad'); }
+  } catch (e) { const m = String(e.message || e); st('pvSt', /extra/.test(m) && /column|schema/i.test(m) ? 'Für das eigene Feld fehlt noch eine Spalte in Supabase – bitte das kurze SQL aus der Anleitung ausführen.' : /massstab/.test(m) ? 'Für Ansichtsfotos fehlt noch eine Spalte in Supabase – bitte „supabase-update-massstab.sql“ ausführen.' : 'Speichern fehlgeschlagen: ' + m, 'bad'); }
   b.disabled = false; b.classList.remove('busy');
 };
 function reset() {
-  setErase(false); S.edit = null; $('editBar').hidden = true; S.labelCanvas = null; S.part = null; S.rect = null; S.eanAuto = S.artAuto = false;
+  setErase(false); S.edit = null; $('editBar').hidden = true; S.labelCanvas = null; S.part = null; S.free = null; S.rect = null; S.eanAuto = S.artAuto = false;
+  $('freeWrap').hidden = true;
   $('iEan').value = ''; $('iArt').value = ''; $('iExtra').value = ''; $('lThumb').hidden = true; $('edWrap').hidden = true;
   st('lSt', ''); st('pSt', ''); st('eanSt', ''); ready(); window.scrollTo(0, 0);
 }
@@ -575,7 +601,7 @@ const PAGE = { h: 297 - 2 * 12.7, w: 210 - 2 * 10.16 }, PT = 25.4 / 72, HEAD_MM 
 const BAR_MM = { w: (11 + 95 + 7) * 0.33, h: 80 * 0.33 };
 function rowMM(it, cols) {
   let h = 6;
-  for (const c of cols) { if (c.k === 'img') h = Math.max(h, it.hmm || 0); if (c.k === 'bar' && it.ean && X.eanValid(it.ean)) h = Math.max(h, BAR_MM.h); }
+  for (const c of cols) { if (c.k === 'img') h = Math.max(h, (it.hmm || 0) + (it.massstab === false ? 5 : 0)); if (c.k === 'bar' && it.ean && X.eanValid(it.ean)) h = Math.max(h, BAR_MM.h); }
   return Math.min(409, Math.max(20, (h + 4) / PT)) * PT;
 }
 function colsMM(list, cols) {
@@ -753,7 +779,7 @@ document.addEventListener('click', e => { if (!$('menu').hidden && !e.target.clo
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('menu').hidden) { menu(false); $('bMenu').focus(); } });
 $('bSet').onclick = () => { menu(false); openSettings(false); };
 $('bFMan').onclick = () => { menu(false); if (!foldersOk) { tab('list'); return; } openManage(); };
-const sizeTxt = it => fmt(it.wmm) + ' × ' + fmt(it.hmm) + ' mm';
+const sizeTxt = it => it.massstab === false ? NM : fmt(it.wmm) + ' × ' + fmt(it.hmm) + ' mm';
 function textOf(k, it) {
   return k === 'art' ? it.artnr || '' : k === 'ean' ? it.ean || '' : k === 'extra' ? it.extra || '' : k === 'size' ? sizeTxt(it) : k === 'date' ? dt(it.created_at) : k === 'by' ? it.created_by_name || it.created_by_email || '' : k === 'mod' ? (it.updated_at ? (it.updated_by_name || '?') + ', ' + dt(it.updated_at) : '') : '';
 }
@@ -780,7 +806,7 @@ async function render() {
     const rn = tr.insertCell(); rn.className = 'rn'; rn.textContent = n + 2;
     for (const c of cols) {
       const td = tr.insertCell();
-      if (c.k === 'img') { const im = document.createElement('img'); if (urls[it.img]) im.src = urls[it.img]; im.alt = it.artnr || it.ean || 'Artikel'; im.loading = 'lazy'; im.style.width = (it.wmm * sc) + 'px'; im.style.height = (it.hmm * sc) + 'px'; td.append(im); }
+      if (c.k === 'img') { const im = document.createElement('img'); if (urls[it.img]) im.src = urls[it.img]; im.alt = it.artnr || it.ean || 'Artikel'; im.loading = 'lazy'; im.style.width = (it.wmm * sc) + 'px'; im.style.height = (it.hmm * sc) + 'px'; if (it.massstab === false) { const n = document.createElement('span'); n.className = 'nm'; n.textContent = NM; td.append(n); } td.append(im); }
       else if (c.k === 'bar') { if (it.ean && X.eanValid(it.ean)) { const bc = barcodeCanvas(it.ean); bc.c.style.width = Math.min(150, bc.wmm * 3) + 'px'; bc.c.style.height = 'auto'; bc.c.style.display = 'block'; td.append(bc.c); } else td.textContent = '–'; }
       else { td.textContent = textOf(c.k, it) || '–'; if (c.k !== 'extra' && c.k !== 'art') td.className = 'n'; }
     }
@@ -800,7 +826,7 @@ function openEdit(it) {
 }
 $('mRedo').onclick = () => {
   const it = editing; closeEdit(); reset();
-  S.edit = it; $('editName').textContent = it.artnr || it.ean || 'Artikel';
+  setFree(it.massstab === false); S.edit = it; $('editName').textContent = it.artnr || it.ean || 'Artikel';
   $('editBar').hidden = false;
   $('iArt').value = it.artnr || ''; $('iEan').value = it.ean || ''; $('iExtra').value = it.extra || ''; checkEan();
   $('relF').value = it.ordner_id || '';
@@ -845,7 +871,7 @@ async function makeXlsx(btn) {
     const it = list[i]; btn.textContent = 'Excel wird erstellt … ' + (i + 1) + '/' + list.length;
     const row = [];
     for (const c of cols) {
-      if (c.k === 'img') { const dl = await sb.storage.from(CFG.bucket).download(it.img); if (dl.error) throw dl.error; row.push({ data: new Uint8Array(await dl.data.arrayBuffer()), ext: 'jpeg', wmm: it.wmm, hmm: it.hmm }); }
+      if (c.k === 'img') { const dl = await sb.storage.from(CFG.bucket).download(it.img); if (dl.error) throw dl.error; row.push({ data: new Uint8Array(await dl.data.arrayBuffer()), ext: 'jpeg', wmm: it.wmm, hmm: it.hmm, note: it.massstab === false ? NM : '' }); }
       else if (c.k === 'bar') { if (it.ean && X.eanValid(it.ean)) { const bc = barcodeCanvas(it.ean); row.push({ data: new Uint8Array(await (await blobOf(bc.c, 'image/png')).arrayBuffer()), ext: 'png', wmm: bc.wmm, hmm: bc.hmm }); } else row.push(null); }
       else row.push(textOf(c.k, it));
     }

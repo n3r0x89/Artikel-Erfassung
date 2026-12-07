@@ -87,3 +87,6 @@ drop policy if exists "firma aendern" on public.firma;
 create policy "firma lesen"   on public.firma for select to authenticated using (true);
 create policy "firma anlegen" on public.firma for insert to authenticated with check (id = 1);
 create policy "firma aendern" on public.firma for update to authenticated using (true) with check (id = 1);
+
+-- Ansichtsfotos ohne Maßstab
+alter table public.artikel add column if not exists massstab boolean not null default true;

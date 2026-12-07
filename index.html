@@ -110,6 +110,8 @@ select{width:100%;font:16px Inter,sans-serif;padding:10px 12px;border-radius:8px
 .xlhead{display:flex;align-items:center;gap:12px;padding:10px 12px;border:1px solid var(--line);border-bottom:0;border-radius:8px 8px 0 0;background:#fff;color:#111}
 .xlhead img{height:40px;max-width:140px;object-fit:contain}.xlhead b{font:600 18px "Space Grotesk",sans-serif;display:block}.xlhead small{color:#555;font-size:12px}
 .lnk{font-size:14px;color:var(--co2);text-decoration:underline;cursor:pointer;margin:0;padding:10px 4px;font-weight:500}
+.freeimg{display:block;max-width:100%;max-height:260px;margin-top:10px;border-radius:6px;border:1px solid var(--line);background:#fff}
+.nm{display:block;font-size:11px;color:var(--mut);margin-bottom:3px}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -165,12 +167,14 @@ select{width:100%;font:16px Inter,sans-serif;padding:10px 12px;border-radius:8px
     </div>
   </div></div>
 
-  <div class="step"><header><b>2</b><h2>Teil auf dem Messblatt fotografieren</h2></header><div class="body">
+  <div class="step"><header><b>2</b><h2 id="partTitle">Teil auf dem Messblatt fotografieren</h2></header><div class="body">
     <div class="row">
       <label class="btn" for="fPart">Teil-Foto aufnehmen</label>
       <input class="file" type="file" id="fPart" accept="image/*" capture="environment">
     </div>
-    <p class="hint">Alle 4 Ecken-Marker müssen im Bild sein. Möglichst senkrecht von oben, ohne harte Schatten.</p>
+    <label class="chk"><input type="checkbox" id="cFree"> Ohne Messblatt – nur Ansichtsfoto (nicht maßstäblich)</label>
+    <p class="hint" id="partHint">Alle 4 Ecken-Marker müssen im Bild sein. Möglichst senkrecht von oben, ohne harte Schatten.</p>
+    <div id="freeWrap" hidden><img id="freeImg" class="freeimg" alt="Ansichtsfoto"><p class="hint">Kommt klein und mit dem Hinweis „nicht maßstäblich“ in die Liste.</p></div>
     <div class="st" id="pSt"></div>
     <div id="edWrap" hidden>
       <div class="ed" id="ed"><canvas id="cv"></canvas></div>
@@ -302,9 +306,9 @@ select{width:100%;font:16px Inter,sans-serif;padding:10px 12px;border-radius:8px
 <div class="toast" id="toast"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"></script>
-<script src="config.js?v=16"></script>
-<script src="vision.js?v=16"></script>
-<script src="xlsx.js?v=16"></script>
-<script src="app.js?v=16"></script>
+<script src="config.js?v=17"></script>
+<script src="vision.js?v=17"></script>
+<script src="xlsx.js?v=17"></script>
+<script src="app.js?v=17"></script>
 </body>
 </html>
